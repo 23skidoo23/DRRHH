@@ -248,24 +248,20 @@
     .nodo-persona small { font-size: 0.65rem; font-weight: 500; color: var(--text-muted); }
     a.nodo-persona:hover { border-color: var(--primary); color: var(--primary); }
 
-    /* Nodo del departamento: contenedor con dos botones (un <button> no puede ir dentro de otro):
-       .dept-toggle muestra/oculta sus personas y .btn-agregar-persona abre el modal de alta.
+    /* Nodo del departamento: contenedor con el botón .dept-toggle (muestra/oculta sus personas) y la fila de
+       personas, que va FUERA del botón porque cada nombre también es un botón (un <button> no va dentro de otro).
        El relleno va en el BOTÓN y no en el div: así todo el recuadro responde al clic
        (si el relleno queda en el div, un clic en el borde cae fuera del botón y "no reacciona"). */
     .tree-node.node-dept { padding: 0; }
     .dept-toggle { display: block; width: 100%; background: none; border: none; padding: 0.85rem 1.25rem; color: inherit; font: inherit; cursor: pointer; }
     .mostrar-personas > .node-dept { background-color: var(--primary); color: white; }
-    /* Fila del nodo depto: personas a la izquierda y el botón "+" pegado a su derecha.
+    /* Fila de personas del nodo depto.
        Oculta por defecto; se ve solo con el departamento abierto. Lleva el margen del recuadro
        (el div .node-dept ya no tiene relleno) */
     .dept-fila-personas { display: none; align-items: flex-start; gap: 0.5rem; padding: 0 1.25rem 0.6rem; }
     .mostrar-personas > .node-dept > .dept-fila-personas { display: flex; }
     .dept-fila-personas > .node-personas { margin-top: 0; }
-    /* Botón "+": cuadrito del alto de una línea de texto, para alinearse con "Jefe: Nombre" */
-    .btn-agregar-persona { flex-shrink: 0; width: 1.4rem; height: 1.4rem; padding: 0; border-radius: 6px; border: 1px dashed currentColor; background: transparent; color: inherit; font-family: inherit; font-size: 1rem; line-height: 1; font-weight: 600; cursor: pointer; }
-    .btn-agregar-persona:hover { background-color: rgba(255, 255, 255, 0.15); }
-
-    /* Nombre de la persona como enlace que abre el modal Editar (solo con permiso de Usuarios) */
+    /* Nombre del jefe: botón con aspecto de enlace; clic = abre la columna de su gente (clicJefeDirecto) */
     .persona-link { background: none; border: none; padding: 0; color: inherit; font: inherit; text-decoration: underline dotted; cursor: pointer; text-align: left; }
     .persona-link:hover { text-decoration: underline; }
 
@@ -277,12 +273,11 @@
     .node-persona { line-height: 1.3; }
     .node-persona .rol { font-weight: 700; }
     .node-persona .sucursal { color: var(--text-muted); }
-    /* Fila del nodo subdepto: personas a la izquierda (ocupan el ancho libre) y el "+" a la derecha.
+    /* Fila de personas del nodo subdepto (ocupan todo el ancho).
        Oculta hasta abrir el departamento, igual que las personas */
     .sub-fila-personas { display: none; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; }
     .mostrar-personas .sub-fila-personas { display: flex; }
     .sub-fila-personas > .node-personas { flex: 1; margin-top: 0; }
-    /* Nodo fijo de Encargados/Gerentes sin Responsable (borde rojo punteado) */
     /* Título del subdepartamento como botón: se le quita el aspecto de botón del navegador y se
        conserva la línea inferior de .node-title. Todo el ancho del título responde al clic */
     .sub-toggle { width: 100%; background: none; border: none; border-bottom: 1px solid var(--border-color); color: inherit; font-family: inherit; cursor: pointer; }
@@ -290,10 +285,16 @@
     .node-subdept { cursor: pointer; }
     /* Subdepartamento abierto por su propio clic: borde azul para saber cuál es */
     .tree-item.mostrar-personas > .node-subdept { border-color: var(--primary); }
-    .node-sin-asignar { border-style: dashed; border-color: var(--baja); }
-    .node-sin-asignar .node-title { color: var(--baja); }
     .sin-personas { font-style: italic; opacity: 0.85; }
     .ayuda-organigrama { color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem; }
+
+    /* Aviso de empleados activos sin jefe asignado */
+    /* Encabezado: título a la izquierda y aviso a la derecha en la MISMA línea (no le quita alto al mapa) */
+    .org-encabezado { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+    /* Aviso chico tipo etiqueta; el texto completo sale en el title (al pasar el mouse) */
+    .aviso-sin-jefe { border: 1px solid #d97706; color: #b45309; background-color: rgba(217, 119, 6, 0.06); border-radius: 999px; padding: 0.2rem 0.75rem; font-weight: 600; font-size: 0.78rem; white-space: nowrap; cursor: help; }
+    /* Nombre del jefe con su columna de gente abierta */
+    .persona-link.jefe-abierto { font-weight: 700; text-decoration: underline; }
 </style>
 @endpush
 
@@ -304,21 +305,22 @@
     @if (session('error'))
         <div class="status-msg status-error">{{ session('error') }}</div>
     @endif
-    {{-- Errores de validación al agregar una persona desde el modal --}}
-    @if ($errors->any())
-        <div class="status-msg status-error">
-            <ul style="margin-left:1.25rem;">
-                @foreach ($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
-    @endif
 
     <div class="section-card" style="padding-bottom: 0.5rem;">
-        <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">Organigrama Corporativo de Puestos</h2>
-        <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">Estructura jerárquica organizacional del Grupo Ascencio.</p>
-
+        <div class="org-encabezado">
+            <h2 style="font-size: 1.15rem; font-weight:600;">Organigrama Corporativo</h2>
+            {{-- Los empleados sin jefe no pueden salir en el árbol (el JOIN los deja fuera): solo se cuentan --}}
+            @if($sinJefe > 0)
+                <span class="aviso-sin-jefe"
+                      title="{{ $sinJefe }} {{ $sinJefe === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen' }} jefe directo asignado. Se asigna en Empleados → Editar datos laborales.">
+                    ⚠ {{ $sinJefe }} sin jefe directo
+                </span>
+            @endif
+        </div>
+        <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">
+            Estructura del Grupo Ascencio. Personas a cargo según el jefe directo de cada empleado (datos laborales):
+            el Jefe en su departamento; Encargado, Gerente y demás en el subdepartamento del puesto de su gente. Solo empleados activos.
+        </p>
         <div class="tree-container" id="lienzoOrganigrama">
             {{-- Controles del mapa: dentro del marco pero fuera del árbol (no se mueven con él) --}}
             <div class="mapa-controles">
@@ -356,26 +358,23 @@
                     @forelse($hierarchy as $dep => $subdeps)
                         @php
                             // Personas a cargo de este departamento (vienen del controlador; puede no haber)
-                            $personasDep = $aCargo[$dep] ?? ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
+                            $personasDep = $aCargo[$dep] ?? ['jefes' => [], 'subs' => []];
                         @endphp
                         @php
                             // En el cuadro del departamento solo van Jefes: el aviso "Sin personas a cargo" sale si NO tiene
                             // Jefe, aunque sus subdepartamentos sí tengan Encargados/Gerentes (antes se revisaba todo el
                             // departamento y el cuadro quedaba en blanco en ese caso)
                             $hayJefe = count($personasDep['jefes']) > 0;
-                            // Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales
-                            $puedeAgregar = $dep !== 'Sin departamento' && auth()->user()?->can('modules.usuarios');
                         @endphp
-                        {{-- data-departamento: para reabrir este departamento al regresar de agregar a alguien --}}
+                        {{-- data-departamento: lo usan "Ir a departamento" y el botón Departamento del mapa --}}
                         <li class="tree-item" data-departamento="{{ $dep }}">
                             <div class="tree-node node-dept">
                                 {{-- Muestra/oculta SUS personas a cargo (el árbol siempre está desplegado) --}}
                                 <button type="button" class="dept-toggle" onclick="togglePersonas(this)">
                                     <span>{{ $dep }}</span>
                                 </button>
-                                {{-- Fila "personas + botón de agregar": van FUERA del botón de arriba porque cada nombre
-                                     puede ser un botón (abre Editar) y un <button> no puede ir dentro de otro.
-                                     Es una fila flex para que el "+" quede AL LADO del Jefe y no debajo --}}
+                                {{-- Fila de personas: va FUERA del botón de arriba porque cada nombre también es un
+                                     botón (abre su gente) y un <button> no puede ir dentro de otro --}}
                                 <div class="dept-fila-personas">
                                     <div class="node-personas">
                                         {{-- Jefe: manda sobre todo el departamento, por eso va en este nodo --}}
@@ -386,25 +385,12 @@
                                             <span class="node-persona sin-personas">Sin personas a cargo</span>
                                         @endunless
                                     </div>
-                                    @if($puedeAgregar)
-                                        {{-- Solo el símbolo "+": el texto completo va en title (globito al pasar el mouse)
-                                             y en aria-label (lo que leen los lectores de pantalla) --}}
-                                        {{-- "+" del departamento: solo Jefe (el Jefe manda en TODO el departamento;
-                                             Encargado y Gerente se agregan desde el "+" de su subdepartamento) --}}
-                                        <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
-                                                title="Agregar Jefe"
-                                                aria-label="Agregar Jefe en {{ $dep }}"
-                                                onclick="abrirModalCrear(this.dataset.departamento, null, 'departamento')">+</button>
-                                    @endif
                                 </div>
                             </div>
                             <ul class="tree-branch">
                                 @foreach($subdeps as $sub => $puestosList)
                                     @php
                                         $personasSub = $personasDep['subs'][$sub] ?? [];
-                                        // "Sin subdepartamento" no es un subdepartamento real: ahí no se agrega a nadie
-                                        // (un Encargado/Gerente sin subdepartamento no tendría dónde aparecer)
-                                        $puedeAgregarSub = $puedeAgregar && $sub !== 'Sin subdepartamento';
                                     @endphp
                                     <li class="tree-item">
                                         {{-- Todo el cuadro responde al clic (clicSubdepartamento), no solo el título --}}
@@ -412,30 +398,23 @@
                                             {{-- El título sigue siendo <button> (sin onclick propio: su clic sube al cuadro) para que
                                                  el subdepartamento se pueda abrir también con el teclado (Tab + Enter) --}}
                                             <button type="button" class="node-title sub-toggle">{{ $sub }}</button>
-                                            {{-- Fila "personas + botón de agregar" (igual que en el nodo del departamento).
-                                                 Se dibuja SIEMPRE: si no hay Encargado ni Gerente muestra el aviso
-                                                 (antes, sin personas el cuadro quedaba en blanco) --}}
+                                            {{-- Fila de personas. Se dibuja SIEMPRE: si no hay nadie muestra el aviso --}}
                                                 <div class="sub-fila-personas">
-                                                    {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
+                                                    {{-- Encargado, Gerente y demás roles que son jefe directo de gente de este subdepartamento --}}
                                                     <div class="node-personas">
-                                                        @foreach(['Encargado', 'Gerente'] as $rol)
+                                                        @php
+                                                            // Primero Encargado y Gerente; después otros roles (Admin, RH...) en su orden
+                                                            $rolesSub = array_unique(array_merge(['Encargado', 'Gerente'], array_keys($personasSub)));
+                                                        @endphp
+                                                        @foreach($rolesSub as $rol)
                                                             @foreach($personasSub[$rol] ?? [] as $p)
                                                                 @include('organigrama._persona', ['etiqueta' => $rol])
                                                             @endforeach
                                                         @endforeach
-                                                        @if(empty($personasSub['Encargado']) && empty($personasSub['Gerente']))
+                                                        @if(empty(array_filter($personasSub)))
                                                             <span class="node-persona sin-personas">Sin personas a cargo</span>
                                                         @endif
                                                     </div>
-                                                    {{-- "+" del subdepartamento: solo Encargado o Gerente, con este subdepartamento FIJO
-                                                         en el modal (no se puede cambiar ahí) --}}
-                                                    @if($puedeAgregarSub)
-                                                        <button type="button" class="btn-agregar-persona" data-departamento="{{ $dep }}"
-                                                                data-subdepartamento="{{ $sub }}"
-                                                                title="Agregar Encargado / Gerente"
-                                                                aria-label="Agregar Encargado / Gerente en {{ $sub }}"
-                                                                onclick="abrirModalCrear(this.dataset.departamento, this.dataset.subdepartamento, 'subdepartamento')">+</button>
-                                                    @endif
                                                 </div>
                                         </div>
                                         {{-- Puestos: ya NO van dentro del cuadro. Cuelgan debajo de él EN FILA, como nodos
@@ -463,22 +442,6 @@
                                         @endif
                                     </li>
                                 @endforeach
-                                {{-- Nodo FIJO para Encargados/Gerentes sin Responsable: el título siempre se ve
-                                     (aviso para RH) y los nombres solo con el clic, como en los demás nodos.
-                                     No se oculta el <li> completo porque un <li> oculto sigue contando como
-                                     :last-child y deja colgando la línea del nodo vecino. --}}
-                                @if(count($personasDep['sinAsignar']))
-                                    <li class="tree-item">
-                                        <div class="tree-node node-subdept node-sin-asignar" onclick="clicSubdepartamento(event, this)">
-                                            <button type="button" class="node-title sub-toggle">Sin subdepartamento asignado</button>
-                                            <div class="node-personas">
-                                                @foreach($personasDep['sinAsignar'] as $p)
-                                                    @include('organigrama._persona', ['etiqueta' => $p->Rol])
-                                                @endforeach
-                                            </div>
-                                        </div>
-                                    </li>
-                                @endif
                             </ul>
                         </li>
                     @empty
@@ -489,16 +452,8 @@
                 </ul>
             </div>
         </div>
-        <p class="ayuda-organigrama">Arrastra para moverte · Ctrl + rueda para acercar o alejar · Clic en un departamento para ver a sus personas a cargo.</p>
+        <p class="ayuda-organigrama">Arrastra para moverte · Ctrl + rueda para acercar o alejar · Clic en un departamento para ver a sus personas a cargo · Clic en un nombre para ver a su gente.</p>
     </div>
-
-    {{-- Modal "Agregar Usuario" compartido con Usuarios. Va FUERA del árbol: los nodos usan
-         transform al pasar el mouse y eso rompería el position: fixed del modal. --}}
-    @can('modules.usuarios')
-        @include('usuarios._modal-crear', ['origen' => 'organigrama'])
-        {{-- Editar depende del de Crear (CSS y funciones JS): siempre después --}}
-        @include('usuarios._modal-editar', ['origen' => 'organigrama'])
-    @endcan
 @endsection
 
 @php
@@ -670,14 +625,6 @@
             lienzo.requestFullscreen();
         }
     }
-
-    // Los modales (Agregar/Editar) están FUERA del marco: en pantalla completa no se verían.
-    // Por eso, antes de abrirlos, se sale de pantalla completa
-    document.addEventListener('click', (e) => {
-        if (document.fullscreenElement && e.target.closest('.btn-agregar-persona, .persona-link')) {
-            document.exitFullscreen();
-        }
-    }, true);
 
     // ----- Selector "Ir a departamento" -----
     // Busca el <li> del departamento elegido (data-departamento) y lo lleva al centro con centrarEn().
@@ -865,7 +812,7 @@
     // Muestra las personas a cargo del nodo clickeado y oculta las de los demás (solo uno a la vez).
     // Sirve para los dos niveles porque la clase .mostrar-personas se pone en el <li> MÁS CERCANO al botón:
     //   - clic en un departamento    -> su <li> contiene todo: Jefe + personas de todos sus subdepartamentos
-    //   - clic en un subdepartamento -> su <li> solo contiene lo suyo: sus personas y su "+"
+    //   - clic en un subdepartamento -> su <li> solo contiene lo suyo: sus personas
     // No consulta al servidor: todo ya viene en la página; el CSS muestra lo que esté dentro del <li> marcado.
     // Sin flecha: el nodo abierto se distingue por el color (depto azul, subdepto con borde azul).
     function togglePersonas(elemento) {
@@ -877,6 +824,10 @@
             document.querySelectorAll('.mostrar-personas').forEach(li => {
                 li.classList.remove('mostrar-personas');
             });
+            // Al cambiar de cuadro se cierran las columnas de gente abiertas
+            // (sus nombres se ocultan, la columna quedaría "huérfana")
+            document.querySelectorAll('.rama-jefe').forEach(lista => lista.remove());
+            document.querySelectorAll('.jefe-abierto').forEach(b => b.classList.remove('jefe-abierto'));
 
             // Si ya estaba visible, el clic solo lo oculta
             if (!estabaVisible) {
@@ -885,13 +836,38 @@
         });
     }
 
-    // Clic en cualquier parte del cuadro de un subdepartamento: muestra/oculta SOLO sus personas y su "+".
+    // Clic en cualquier parte del cuadro de un subdepartamento: muestra/oculta SOLO sus personas.
     // El clic en algo de adentro "sube" (burbujea) hasta el cuadro; por eso se revisa dónde cayó:
-    // si fue en un nombre (abre Editar) o en el "+" (abre Agregar), ese botón hace lo suyo y aquí no se hace nada.
+    // si fue en un nombre (abre su gente), ese botón hace lo suyo y aquí no se hace nada.
     function clicSubdepartamento(evento, cuadro) {
         // (también se ignoran los puestos: su clic abre la rama de empleados, ver clicPuesto)
-        if (evento.target.closest('.persona-link, .btn-agregar-persona, .node-puesto-item')) return;
+        if (evento.target.closest('.persona-link, .node-puesto-item')) return;
         togglePersonas(cuadro);
+    }
+
+    // ================= Gente de un jefe directo =================
+    // Clic en el nombre de un jefe: debajo de SU cuadro (depto o subdepto)
+    // cuelga la columna de su gente, con la MISMA tarjeta y línea que la gente de un puesto (listaPersonas).
+    // La lista ya viene en la página (data-empleados), no se pide al servidor.
+    // Una columna a la vez por cuadro: otro nombre del mismo cuadro la cambia; el mismo nombre la cierra.
+    function clicJefeDirecto(boton) {
+        const cuadro = boton.closest('.tree-node');  // cuadro del departamento o del subdepartamento
+        const li = cuadro.parentElement;               // su <li> del árbol
+        mantenerFijo(boton, () => {
+            const abierta = li.querySelector(':scope > .rama-jefe');
+            const eraLaMisma = abierta && abierta.dataset.jefe === boton.dataset.jefe;
+            if (abierta) {
+                abierta.remove();
+                cuadro.querySelectorAll('.jefe-abierto').forEach(b => b.classList.remove('jefe-abierto'));
+            }
+            if (eraLaMisma) return; // segundo clic en el mismo nombre: solo se cierra
+
+            const lista = listaPersonas(JSON.parse(boton.dataset.empleados), true); // true: muestra el texto chico (puesto)
+            lista.classList.add('rama-jefe');
+            lista.dataset.jefe = boton.dataset.jefe;
+            cuadro.after(lista); // justo debajo del cuadro, antes de sus subdepartamentos o puestos
+            boton.classList.add('jefe-abierto');
+        });
     }
 
     // ================= Empleados por puesto =================
@@ -1020,18 +996,5 @@
 
         return ramaSucursales;
     }
-
-    // Al regresar de agregar a alguien (?abrir=DEPTO) se deja ese departamento abierto
-    // para ver a la persona nueva en su lugar.
-    (function () {
-        const abrir = @json($abrir ?? '');
-        if (!abrir) return;
-        const li = [...document.querySelectorAll('li.tree-item[data-departamento]')]
-            .find(el => el.dataset.departamento === abrir);
-        if (li) {
-            togglePersonas(li.querySelector('.dept-toggle'));
-            centrarEn(li.querySelector('.node-dept')); // lleva ese departamento a la vista
-        }
-    })();
 </script>
 @endpush

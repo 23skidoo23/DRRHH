@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Puesto;
 use App\Models\HistorialCambio;
-use App\Models\Role;
 use App\Models\LaboralEmpleado;
 use App\Models\Ubicacion;
 use Illuminate\Http\RedirectResponse;
@@ -49,6 +48,7 @@ class PuestoController extends Controller
 
     public function organigrama(Request $request): View
     {
+        // Estructura del árbol: departamentos → subdepartamentos → puestos (salen de la tabla puestos)
         $puestosTodos = Puesto::orderBy('Departamento')->orderBy('SubDepartamento')->orderBy('Nombre_Puesto')->get();
         $hierarchy = [];
         foreach ($puestosTodos as $puesto) {
@@ -58,26 +58,6 @@ class PuestoController extends Controller
             if (!isset($hierarchy[$dep][$sub])) $hierarchy[$dep][$sub] = [];
             $hierarchy[$dep][$sub][] = $puesto;
         }
-
-        // --- Personas a cargo ---
-        //   Jefe               -> todo su departamento (usuarios.Departamento)
-        //   Encargado, Gerente -> su subdepartamento
-        // De dónde sale el subdepartamento:
-        //   1) usuarios.SubDepartamento: campo directo del modal (columna solo de DRRHH)
-        //   2) si está vacío, el dato viejo: usuarios.Responsable -> responsables.SubDepartamento.
-        //      Es un respaldo para los usuarios creados antes de la columna o desde el legacy,
-        //      así nadie cambia de lugar por el cambio.
-        // El Gerente ya NO se separa por sucursal (decisión del usuario, 12-08): solo subdepartamento.
-        // LEFT JOIN para no perder usuarios sin Responsable.
-        $usuariosACargo = DB::table('usuarios as u')
-            ->leftJoin('responsables as r', 'r.ID', '=', 'u.Responsable')
-            ->whereIn('u.Rol', ['Jefe', 'Encargado', 'Gerente'])
-            ->select('u.Nombre', 'u.Rol', 'u.Departamento', 'u.SubDepartamento')
-            ->addSelect('r.Departamento as Dep_Responsable', 'r.SubDepartamento as Sub_Responsable')
-            // Datos para abrir el modal Editar desde el nombre (la vista solo los pone con permiso de Usuarios)
-            ->addSelect('u.ID', 'u.Username', 'u.Correo', 'u.Telefono', 'u.Responsable')
-            ->orderBy('u.Nombre')
-            ->get();
 
         // Normaliza textos para compararlos como MySQL (_ci): sin acentos, mayúsculas, sin espacios extra.
         // Así "Comercial " y "COMERCIAL" caen en el mismo nodo.
@@ -93,54 +73,9 @@ class PuestoController extends Controller
             return trim($texto);
         };
 
-        // Estructura: $aCargo[departamento] = ['jefes' => [], 'subs' => [sub => ['Encargado' => [], 'Gerente' => []]], 'sinAsignar' => []]
-        $aCargo = [];
-        foreach ($usuariosACargo as $u) {
-            $depTexto = $u->Departamento ?: ($u->Dep_Responsable ?: 'Sin departamento');
-            $dep = $buscarLlave(array_keys($hierarchy), $depTexto);
-
-            // Si el departamento no tiene puestos, se agrega al árbol para que la persona se vea
-            if (!isset($hierarchy[$dep])) {
-                $hierarchy[$dep] = [];
-            }
-            $aCargo[$dep] ??= ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
-
-            if ($u->Rol === 'Jefe') {
-                $aCargo[$dep]['jefes'][] = $u;
-                continue;
-            }
-
-            // Primero el campo directo; si está vacío, el del responsable (respaldo)
-            $subTexto = trim((string) $u->SubDepartamento) ?: trim((string) $u->Sub_Responsable);
-            // Encargado / Gerente sin subdepartamento válido -> sección de pendientes
-            if ($subTexto === '' || $normalizar($subTexto) === 'JEFE DE DEPARTAMENTO') {
-                $aCargo[$dep]['sinAsignar'][] = $u;
-                continue;
-            }
-
-            $sub = $buscarLlave(array_keys($hierarchy[$dep]), $subTexto);
-            if (!isset($hierarchy[$dep][$sub])) {
-                $hierarchy[$dep][$sub] = []; // Subdepartamento sin puestos: se muestra igual
-            }
-            $aCargo[$dep]['subs'][$sub][$u->Rol][] = $u;
-        }
-
-        // Datos del modal "Agregar Usuario" (partial compartido con Usuarios). El botón solo se
-        // muestra con permiso de Usuarios; si no lo tiene, no se consultan.
-        $modal = [];
-        if ($request->user()?->can('modules.usuarios')) {
-            // Desde el organigrama solo se agregan/editan personas a cargo (y solo si el rol existe en /roles):
-            // así no se convierte a alguien en Admin por accidente desde aquí
-            $rolesACargo = Role::whereIn('name', ['Jefe', 'Encargado', 'Gerente'])->orderBy('name')->pluck('name');
-            $modal = [
-                'departamentos' => Puesto::distinct()->whereNotNull('Departamento')->where('Departamento', '!=', '')
-                    ->orderBy('Departamento')->pluck('Departamento'),
-                'rolesCrear' => $rolesACargo,
-                'rolesEditar' => $rolesACargo,
-                // Opciones del campo "Subdepartamento" directo del modal (salen de los puestos)
-                'subdepartamentosPorDepartamento' => Puesto::subdepartamentosPorDepartamento(),
-            ];
-        }
+        // Personas a cargo de cada cuadro: los JEFES DIRECTOS de los empleados (laborales_empleado.Jefe_Directo_ID),
+        // en el depto/subdepto del PUESTO de su gente. Ya no salen del modal de Usuarios (decisión 12-14).
+        [$aCargo, $sinJefe] = $this->personasPorJefeDirecto($request, $hierarchy, $buscarLlave);
 
         // Cuántos empleados ACTIVOS tiene cada puesto (contador que se ve junto al nombre del puesto).
         // Una sola consulta agrupada para todos los puestos. JOIN con personales como el legacy
@@ -152,10 +87,75 @@ class PuestoController extends Controller
             ->selectRaw('le.ID_Puesto, COUNT(*) as total')
             ->pluck('total', 'le.ID_Puesto');
 
-        // Departamento a dejar abierto al cargar (al regresar de agregar a alguien)
-        $abrir = (string) $request->query('abrir', '');
+        return view('organigrama.index', compact('hierarchy', 'aCargo', 'conteoPuestos', 'sinJefe'));
+    }
 
-        return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir', 'conteoPuestos'), $modal));
+    /**
+     * Personas a cargo de cada cuadro del organigrama: los jefes directos de los empleados.
+     * Usa el query que pidieron (laborales_empleado + usuarios + personales + puestos) para TODOS los jefes
+     * y solo empleados ACTIVOS. Todo sale del EMPLEADO: su jefe (Jefe_Directo_ID) y su depto/subdepto (su puesto).
+     * Así un jefe con gente en 2 subdepartamentos sale en los 2. Dinámico: nada guardado aparte.
+     *
+     * Devuelve [$aCargo, $sinJefe] con la forma que usa la vista organigrama.index:
+     *   $aCargo[depto] = ['jefes' => [...], 'subs' => [subdepto => [Rol => [...]]]]
+     *   Rol "Jefe" → cuadro del departamento; Encargado, Gerente y cualquier otro rol → cuadro del subdepartamento.
+     * Cada persona trae ID, Nombre, Rol y 'empleados' (su gente, para la columna que se abre con el clic).
+     */
+    private function personasPorJefeDirecto(Request $request, array &$hierarchy, callable $buscarLlave): array
+    {
+        // JOIN (INNER) con usuarios: los empleados sin jefe (Jefe_Directo_ID NULL) no salen aquí
+        $filas = DB::table('laborales_empleado as le')
+            ->join('usuarios as u', 'u.ID', '=', 'le.Jefe_Directo_ID')
+            ->join('personales as p', 'le.N_Empleado', '=', 'p.N_Empleado')
+            ->join('puestos as pu', 'pu.ID', '=', 'le.ID_Puesto')
+            ->where('le.Estatus', 'ACTIVO')
+            ->orderBy('u.Nombre')
+            ->orderBy('p.Nombre_Completo')
+            ->get([
+                'p.N_Empleado', 'p.Nombre_Completo', 'u.Nombre',
+                'pu.Departamento', 'pu.SubDepartamento', 'pu.Nombre_Puesto',
+                'u.ID as Jefe_ID', 'u.Rol as Jefe_Rol', // ID para agrupar (el nombre se puede repetir), Rol para el cuadro
+            ]);
+
+        // El nombre del empleado enlaza a su expediente solo si tiene permiso del módulo Empleados
+        $puedeVerDetalle = (bool) $request->user()?->can('modules.empleados');
+
+        $aCargo = [];
+        foreach ($filas as $fila) {
+            // Mismo cuadro que en el árbol: se busca la llave ya existente (comparación sin acentos/mayúsculas)
+            $dep = $buscarLlave(array_keys($hierarchy), trim((string) $fila->Departamento) ?: 'Sin departamento');
+            $hierarchy[$dep] ??= [];
+            $sub = $buscarLlave(array_keys($hierarchy[$dep]), trim((string) $fila->SubDepartamento) ?: 'Sin subdepartamento');
+            $hierarchy[$dep][$sub] ??= [];
+            $aCargo[$dep] ??= ['jefes' => [], 'subs' => []];
+
+            $rol = $fila->Jefe_Rol ?: 'Sin rol';
+            $esJefeDepartamento = $rol === 'Jefe';
+
+            // La primera vez que aparece este jefe en este cuadro se crea su persona (objeto: se comparte, no se copia)
+            $persona = $esJefeDepartamento
+                ? ($aCargo[$dep]['jefes'][$fila->Jefe_ID] ??= (object) ['ID' => $fila->Jefe_ID, 'Nombre' => trim((string) $fila->Nombre), 'Rol' => $rol, 'empleados' => []])
+                : ($aCargo[$dep]['subs'][$sub][$rol][$fila->Jefe_ID] ??= (object) ['ID' => $fila->Jefe_ID, 'Nombre' => trim((string) $fila->Nombre), 'Rol' => $rol, 'empleados' => []]);
+
+            // Tarjeta de la columna: nombre + puesto (el Jefe de depto puede tener gente en varios subdeptos: se agrega cuál)
+            $detalle = trim((string) $fila->Nombre_Puesto) ?: 'Sin puesto';
+            if ($esJefeDepartamento) {
+                $detalle .= ' · ' . $sub;
+            }
+            $persona->empleados[] = [
+                'nombre' => trim((string) $fila->Nombre_Completo),
+                'sucursal' => $detalle, // "sucursal" es el texto chico de la tarjeta (nombre que ya usa el JS del organigrama)
+                'url' => $puedeVerDetalle ? route('empleados.show', $fila->N_Empleado) : null,
+            ];
+        }
+
+        // Aviso: empleados ACTIVOS sin jefe asignado (el JOIN de arriba no los puede mostrar)
+        $sinJefe = DB::table('laborales_empleado')
+            ->where('Estatus', 'ACTIVO')
+            ->whereNull('Jefe_Directo_ID')
+            ->count();
+
+        return [$aCargo, $sinJefe];
     }
 
     public function store(Request $request): RedirectResponse
