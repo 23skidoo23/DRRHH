@@ -158,6 +158,63 @@ class PuestoController extends Controller
         return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir', 'conteoPuestos'), $modal));
     }
 
+    /**
+     * Organigrama "Por jefe directo": Departamento → Subdepartamento → Jefe (usuario) → sus empleados.
+     * Todo sale del EMPLEADO: su jefe de laborales_empleado.Jefe_Directo_ID y su depto/subdepto de su puesto.
+     * No usa usuarios.Departamento/SubDepartamento: así un jefe con gente en 2 subdepartamentos sale en los 2.
+     * Es dinámico: no hay nada guardado aparte, cada vez que se abre se arma con los JOIN.
+     */
+    public function organigramaJefes(Request $request): View
+    {
+        // Mismo query base que pidieron (3 JOIN), para TODOS los jefes y solo empleados ACTIVOS.
+        // JOIN (INNER) con usuarios: los empleados sin jefe (Jefe_Directo_ID NULL) no salen aquí.
+        $filas = DB::table('laborales_empleado as le')
+            ->join('usuarios as u', 'u.ID', '=', 'le.Jefe_Directo_ID')
+            ->join('personales as p', 'le.N_Empleado', '=', 'p.N_Empleado')
+            ->join('puestos as pu', 'pu.ID', '=', 'le.ID_Puesto')
+            ->where('le.Estatus', 'ACTIVO')
+            ->orderBy('pu.Departamento')
+            ->orderBy('pu.SubDepartamento')
+            ->orderBy('u.Nombre')
+            ->orderBy('p.Nombre_Completo')
+            ->get([
+                'p.N_Empleado', 'p.Nombre_Completo', 'u.Nombre',
+                'pu.Departamento', 'pu.SubDepartamento', 'pu.Nombre_Puesto',
+                'u.ID as Jefe_ID', 'u.Rol as Jefe_Rol', // ID para agrupar (el nombre se puede repetir), Rol para mostrarlo
+            ]);
+
+        // MySQL regresa filas "planas"; aquí se acomodan en cajones: $arbol[depto][subdepto][ID del jefe]
+        $arbol = [];
+        foreach ($filas as $fila) {
+            $dep = trim((string) $fila->Departamento) ?: 'Sin departamento';
+            $sub = trim((string) $fila->SubDepartamento) ?: 'Sin subdepartamento';
+
+            // La primera vez que aparece este jefe en este subdepto se crea su cuadro
+            $arbol[$dep][$sub][$fila->Jefe_ID] ??= [
+                'nombre' => trim((string) $fila->Nombre),
+                'rol' => $fila->Jefe_Rol ?: 'Sin rol',
+                'empleados' => [],
+            ];
+
+            $arbol[$dep][$sub][$fila->Jefe_ID]['empleados'][] = [
+                'n_empleado' => $fila->N_Empleado,
+                'nombre' => trim((string) $fila->Nombre_Completo),
+                'puesto' => trim((string) $fila->Nombre_Puesto),
+            ];
+        }
+
+        // Aviso: empleados ACTIVOS sin jefe asignado (el JOIN de arriba no los puede mostrar)
+        $sinJefe = DB::table('laborales_empleado')
+            ->where('Estatus', 'ACTIVO')
+            ->whereNull('Jefe_Directo_ID')
+            ->count();
+
+        // El nombre del empleado enlaza a su expediente solo si tiene permiso del módulo Empleados
+        $puedeVerDetalle = (bool) $request->user()?->can('modules.empleados');
+
+        return view('organigrama.jefes', compact('arbol', 'sinJefe', 'puedeVerDetalle'));
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([

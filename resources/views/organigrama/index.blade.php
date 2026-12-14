@@ -315,6 +315,9 @@
         </div>
     @endif
 
+    {{-- Pestañas: Por estructura (esta) / Por jefe directo --}}
+    @include('organigrama._vistas')
+
     <div class="section-card" style="padding-bottom: 0.5rem;">
         <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">Organigrama Corporativo de Puestos</h2>
         <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">Estructura jerárquica organizacional del Grupo Ascencio.</p>
