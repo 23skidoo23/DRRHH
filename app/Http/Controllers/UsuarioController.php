@@ -10,7 +10,6 @@ use App\Models\Usuario;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UsuarioController extends Controller
@@ -38,50 +37,19 @@ class UsuarioController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        // Tipo de alta del organigrama (el botón "+" donde se dio clic). Misma regla que el modal,
-        // revisada aquí porque el HTML se puede modificar desde el navegador:
-        //   departamento    -> solo Jefe (sin subdepartamento: manda en todo el departamento)
-        //   subdepartamento -> solo Encargado o Gerente (con su subdepartamento o "Sin subdepartamento")
-        // Desde Usuarios no se manda y todo queda libre, como siempre.
-        $alta = $request->input('alta');
-        $reglaRolPorAlta = match ($alta) {
-            'departamento' => [Rule::in(['Jefe'])],
-            'subdepartamento' => [Rule::in(['Encargado', 'Gerente'])],
-            default => [],
-        };
-
         $data = $request->validate([
             'username' => ['required', 'string', 'max:100', 'unique:usuarios,Username'],
             'nombre' => ['required', 'string', 'max:150'],
             'correo' => ['required', 'email', 'max:150'],
             'telefono' => ['nullable', 'string', 'max:30'],
-            // array_merge: las reglas de siempre + la del tipo de alta (si hay)
-            'rol' => array_merge(['required', 'string', 'exists:roles,name'], $reglaRolPorAlta),
+            'rol' => ['required', 'string', 'exists:roles,name'],
             'departamento' => ['nullable', 'string', 'max:150'],
             // "Responsable" ya no viene del modal (12-09): se calcula solo, ver Responsable::idAutomatico()
             // Subdepartamento directo (texto, como en puestos). Opcional: un Jefe no lo necesita y un
             // Encargado/Gerente puede estar en el área sin subdepartamento
             'subdepartamento' => ['nullable', 'string', 'max:255'],
-            // Subdepartamento del cuadro del organigrama: no se guarda, solo para reabrir el modal si hay error
-            'sub_cuadro' => ['nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:6'],
-            // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
-            'origen' => ['nullable', 'in:organigrama'],
-            // Tipo de alta: lista cerrada y solo tiene sentido viniendo del organigrama
-            'alta' => ['nullable', 'in:departamento,subdepartamento', 'prohibited_unless:origen,organigrama'],
-        ], [
-            'rol.in' => $alta === 'departamento'
-                ? 'Desde el departamento solo se puede agregar un Jefe.'
-                : 'Desde un subdepartamento solo se puede agregar un Encargado o un Gerente.',
-            // Solo pasan si alguien modifica el formulario: un mensaje genérico basta
-            'alta.in' => 'Tipo de alta no válido.',
-            'alta.prohibited_unless' => 'Tipo de alta no válido.',
         ]);
-
-        // Un Jefe agregado desde el departamento no lleva subdepartamento aunque llegue uno
-        if ($alta === 'departamento') {
-            $data['subdepartamento'] = null;
-        }
 
         $nuevo = Usuario::create([
             'Username' => $data['username'],
@@ -100,16 +68,8 @@ class UsuarioController extends Controller
         // Historial (mejora sobre el legacy, que no registra altas de usuarios): quién lo agregó queda en Usuario_ID
         $ubicacion = trim(($data['departamento'] ?? '') . (!empty($data['subdepartamento']) ? ' / ' . $data['subdepartamento'] : ''));
         $this->registrarHistorial(
-            "Nuevo usuario agregado: {$nuevo->Username} ({$nuevo->Rol}" . ($ubicacion !== '' ? ", {$ubicacion}" : '') . ')',
-            $data['origen'] ?? null
+            "Nuevo usuario agregado: {$nuevo->Username} ({$nuevo->Rol}" . ($ubicacion !== '' ? ", {$ubicacion}" : '') . ')'
         );
-
-        // Si se agregó desde el organigrama, regresa ahí con el mismo departamento abierto
-        if (($data['origen'] ?? null) === 'organigrama') {
-            return redirect()
-                ->route('organigrama.index', ['abrir' => $data['departamento'] ?? ''])
-                ->with('status', 'Usuario agregado correctamente.');
-        }
 
         return redirect()->route('usuarios.index')->with('status', 'Usuario agregado correctamente.');
     }
@@ -127,8 +87,6 @@ class UsuarioController extends Controller
             'departamento' => ['nullable', 'string', 'max:150'],
             // "Responsable" ya no viene del modal (12-09): se calcula solo (abajo)
             'subdepartamento' => ['nullable', 'string', 'max:255'],
-            // De dónde se abrió el modal: solo se acepta "organigrama" (lista cerrada, no una URL libre)
-            'origen' => ['nullable', 'in:organigrama'],
         ]);
 
         // Para el historial: columnas que se reportan y cómo estaban ANTES de guardar. Se toma aquí porque
@@ -163,16 +121,8 @@ class UsuarioController extends Controller
         }
         if ($detalle) {
             $this->registrarHistorial(
-                "Actualización del usuario {$usuario->Username}: " . implode('; ', $detalle),
-                $data['origen'] ?? null
+                "Actualización del usuario {$usuario->Username}: " . implode('; ', $detalle)
             );
-        }
-
-        // Si se editó desde el organigrama, regresa ahí con su departamento (el nuevo, si se cambió) abierto
-        if (($data['origen'] ?? null) === 'organigrama') {
-            return redirect()
-                ->route('organigrama.index', ['abrir' => $data['departamento'] ?? ''])
-                ->with('status', 'Usuario actualizado correctamente.');
         }
 
         return redirect()->route('usuarios.index')->with('status', 'Usuario actualizado correctamente.');
@@ -183,16 +133,11 @@ class UsuarioController extends Controller
      *   - Usuario_ID: quién hizo el cambio (el que inició sesión).
      *   - N_Empleado = 0: no es un cambio de un empleado (misma convención que Estimados y Razones Sociales).
      *     Por eso en el historial del LEGACY no se ve (historial.php hace JOIN con personales); en DRRHH sí.
-     *   - Se marca si vino del organigrama, para saber desde dónde se hizo.
      *   - Str::limit: corta a 255 caracteres por si la columna Cambio es VARCHAR(255) (un texto más largo
      *     haría fallar el guardado en MySQL estricto).
      */
-    private function registrarHistorial(string $cambio, ?string $origen): void
+    private function registrarHistorial(string $cambio): void
     {
-        if ($origen === 'organigrama') {
-            $cambio .= ' [desde Organigrama]';
-        }
-
         HistorialCambio::create([
             'Usuario_ID' => auth()->id(),
             'N_Empleado' => 0,

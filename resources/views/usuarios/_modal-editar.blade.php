@@ -1,7 +1,5 @@
 {{--
-    Modal "Editar Usuario" compartido (partial). Lo incluyen:
-      - usuarios/index      -> todos los roles
-      - organigrama/index   -> con origen 'organigrama' (solo roles a cargo; regresa al organigrama)
+    Modal "Editar Usuario" (partial). Lo incluye usuarios/index (antes también el Organigrama, hasta el 12-14).
 
     DEPENDE de usuarios._modal-crear (incluirlo ANTES): de ahí vienen el CSS del modal y las
     funciones JS llenarSubdepartamentos(), alCambiarDepartamento() y normalizar().
@@ -10,9 +8,7 @@
     Variables que recibe:
       $departamentos  Lista de departamentos para el select
       $rolesEditar    Roles que se pueden escoger
-      $origen         null (Usuarios) | 'organigrama'
 --}}
-@php $origen = $origen ?? null; @endphp
 
 <div id="modalEditar" class="modal-overlay">
     <div class="modal-box">
@@ -22,9 +18,6 @@
             @method('PUT')
             {{-- ID del usuario: sirve para reabrir este modal si la validación falla --}}
             <input type="hidden" name="form_editar" id="editarId">
-            @if($origen)
-                <input type="hidden" name="origen" value="{{ $origen }}">
-            @endif
 
             <div class="campo"><label>Nombre de Usuario</label><input type="text" name="username" id="editarUsername" required></div>
             <div class="campo" style="margin-top:0.75rem;"><label>Nombre</label><input type="text" name="nombre" id="editarNombre" required></div>
@@ -47,7 +40,7 @@
                     @endforeach
                 </select>
             </div>
-            {{-- "Subdepartamento": campo directo (usuarios.SubDepartamento). Es el que lee el Organigrama --}}
+            {{-- "Subdepartamento": campo directo (usuarios.SubDepartamento) --}}
             <div class="campo" style="margin-top:0.75rem;">
                 <label>Subdepartamento</label>
                 <select name="subdepartamento" id="editarSubdepartamento">

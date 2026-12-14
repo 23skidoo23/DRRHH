@@ -1,19 +1,12 @@
 {{--
-    Modal "Agregar Usuario" compartido (partial). Lo incluyen:
-      - usuarios/index      -> @include('usuarios._modal-crear', [...])
-      - organigrama/index   -> con origen 'organigrama' (departamento fijo y solo roles a cargo)
+    Modal "Agregar Usuario" (partial). Lo incluye usuarios/index -> @include('usuarios._modal-crear', [...])
+    (Antes también lo usaba el Organigrama; desde el 12-14 el organigrama sale de laborales_empleado.Jefe_Directo_ID
+    y ya no agrega ni edita usuarios.)
 
     Variables que recibe:
       $departamentos                Lista de departamentos para el select
       $rolesCrear                   Roles que se pueden escoger
       $subdepartamentosPorDepartamento  Opciones de "Subdepartamento" (Puesto::subdepartamentosPorDepartamento())
-      $origen                           null (Usuarios) | 'organigrama' (regresa al organigrama al guardar)
-
-    Tipo de alta (solo organigrama, 4º parámetro de abrirModalCrear):
-      'departamento'    -> "+" del departamento: solo rol Jefe, sin subdepartamento (el Jefe manda en todo el depto)
-      'subdepartamento' -> "+" de un subdepartamento: solo Encargado/Gerente; Subdepartamento = ese o "Sin subdepartamento"
-      null              -> Usuarios: todos los roles y todos los campos libres, como siempre
-    El servidor (UsuarioController::store) vuelve a revisar la misma regla con el campo "alta".
 
     El campo "Responsable" (usuarios.Responsable, lo usa el legacy) ya NO está en el modal desde el 12-09:
     el servidor lo calcula solo (Responsable::idAutomatico).
@@ -21,8 +14,6 @@
     También trae las funciones JS llenarSubdepartamentos(), alCambiarDepartamento()
     y normalizar(), que el modal Editar reutiliza (están en la misma página).
 --}}
-@php $origen = $origen ?? null; @endphp
-
 @push('styles')
 <style>
     /* Estilos del modal (compartidos por Agregar y, en usuarios/index, por Editar) */
@@ -47,12 +38,6 @@
             @csrf
             {{-- Marca para reabrir este modal si la validación falla --}}
             <input type="hidden" name="form_crear" value="1">
-            @if($origen)
-                <input type="hidden" name="origen" value="{{ $origen }}">
-            @endif
-            {{-- Tipo de alta del organigrama ('departamento' | 'subdepartamento'). Lo llena abrirModalCrear;
-                 deshabilitado no se envía (Usuarios) --}}
-            <input type="hidden" name="alta" id="crearAlta" disabled>
 
             {{-- old(): Laravel recuerda lo capturado si la validación falla y regresa a la página --}}
             <div class="campo"><label>Nombre de Usuario</label><input type="text" name="username" value="{{ old('username') }}" required></div>
@@ -61,7 +46,6 @@
             <div class="campo" style="margin-top:0.75rem;"><label>Teléfono</label><input type="text" name="telefono" value="{{ old('telefono') }}"></div>
             <div class="campo" style="margin-top:0.75rem;">
                 <label>Rol</label>
-                {{-- Las opciones se filtran con JS según el tipo de alta (filtrarRoles) --}}
                 <select name="rol" id="crearRol" required>
                     @foreach($rolesCrear as $r)
                         <option value="{{ $r }}" @selected(old('rol') === $r)>{{ $r }}</option>
@@ -76,20 +60,14 @@
                         <option value="{{ $dep }}" @selected(old('departamento') === $dep)>{{ $dep }}</option>
                     @endforeach
                 </select>
-                {{-- Departamento fijo (organigrama): el select se deshabilita (no se envía) y este
-                     campo oculto manda el valor. Empieza deshabilitado para no enviarse en Usuarios. --}}
-                <input type="hidden" name="departamento" id="crearDepartamentoFijo" disabled>
             </div>
             {{-- "Subdepartamento": campo directo. Lista TODOS los subdepartamentos del departamento (salen de
-                 los puestos) y guarda el texto en usuarios.SubDepartamento. Es el que lee el Organigrama --}}
-            <div class="campo" id="crearCampoSubdepartamento" style="margin-top:0.75rem;">
+                 los puestos) y guarda el texto en usuarios.SubDepartamento --}}
+            <div class="campo" style="margin-top:0.75rem;">
                 <label>Subdepartamento</label>
                 <select name="subdepartamento" id="crearSubdepartamento" disabled>
                     <option value="">Seleccione un departamento primero</option>
                 </select>
-                {{-- Subdepartamento del cuadro donde se dio "+" (organigrama). No se guarda: solo sirve para
-                     volver a armar las 2 opciones si la validación falla y el modal se reabre --}}
-                <input type="hidden" name="sub_cuadro" id="crearSubCuadro" disabled>
             </div>
             <div class="campo" style="margin-top:0.75rem;"><label>Contraseña</label><input type="password" name="password" required></div>
             <div class="form-actions">
@@ -114,8 +92,7 @@
     }
 
     // Llena el select "Subdepartamento" (directo) según el departamento elegido. Instantáneo (sin fetch).
-    // "seleccionado" = subdepartamento que ya tiene el usuario (Editar), el del cuadro donde se dio "+"
-    // (Organigrama) o lo capturado si falló la validación. Si no aparece en la lista se agrega como
+    // "seleccionado" = subdepartamento que ya tiene el usuario (Editar) o lo capturado si falló la validación. Si no aparece en la lista se agrega como
     // "valor actual" para que guardar NUNCA lo borre.
     function llenarSubdepartamentos(prefijo, seleccionado = null) {
         const departamento = document.getElementById(prefijo + 'Departamento').value;
@@ -159,85 +136,9 @@
         llenarSubdepartamentos(prefijo);
     }
 
-    // Roles que permite cada tipo de alta del organigrama (null = todos los de la lista)
-    const ROLES_POR_ALTA = {
-        departamento: ['Jefe'],
-        subdepartamento: ['Encargado', 'Gerente'],
-    };
-    // Copia de TODAS las opciones de Rol tal como vienen del servidor, para poder volver a ponerlas
-    // (el mismo modal se puede abrir desde un departamento y luego desde un subdepartamento)
-    const rolesOriginales = [...document.getElementById('crearRol').options].map(o => o.value);
-
-    // Deja en el select "Rol" solo los roles del tipo de alta. Si el que estaba elegido sigue
-    // permitido (p. ej. lo capturado antes de un error), se conserva
-    function filtrarRoles(tipoAlta) {
-        const select = document.getElementById('crearRol');
-        const anterior = select.value;
-        const permitidos = ROLES_POR_ALTA[tipoAlta] || null;
-        const roles = permitidos ? rolesOriginales.filter(r => permitidos.includes(r)) : rolesOriginales;
-
-        select.innerHTML = '';
-        roles.forEach(r => select.add(new Option(r, r, false, r === anterior)));
-        if (roles.length === 0) {
-            // El rol no existe en /roles: sin opciones, "required" no deja guardar
-            select.add(new Option('No hay roles disponibles', ''));
-        }
-    }
-
-    // Abre el modal.
-    //   departamentoFijo (organigrama): deja el departamento puesto y bloqueado.
-    //   subdepartamento: el del cuadro donde se dio "+" (o lo capturado si falló la validación).
-    //   tipoAlta (organigrama): 'departamento' | 'subdepartamento' | null (ver comentario de arriba del archivo)
-    //   subCuadroInicial: solo al reabrir tras un error: el subdepartamento del cuadro (old('sub_cuadro'))
-    function abrirModalCrear(departamentoFijo = null, subdepartamento = null, tipoAlta = null, subCuadroInicial = null) {
-        const select = document.getElementById('crearDepartamento');
-        const fijo = document.getElementById('crearDepartamentoFijo');
-
-        if (departamentoFijo) {
-            // Si el departamento no está en la lista (p. ej. solo existe en usuarios), se agrega
-            if (![...select.options].some(o => o.value === departamentoFijo)) {
-                select.add(new Option(departamentoFijo, departamentoFijo));
-            }
-            select.value = departamentoFijo;
-            select.disabled = true;      // se ve, pero no se puede cambiar ni se envía
-            fijo.value = departamentoFijo;
-            fijo.disabled = false;       // este es el que se envía
-        } else {
-            select.disabled = false;
-            fijo.disabled = true;
-        }
-
+    // Abre el modal. "subdepartamento" = lo capturado si falló la validación (si no, nada elegido)
+    function abrirModalCrear(subdepartamento = null) {
         llenarSubdepartamentos('crear', subdepartamento);
-
-        // Tipo de alta: qué roles se pueden escoger y qué pasa con el subdepartamento
-        const alta = document.getElementById('crearAlta');
-        alta.value = tipoAlta || '';
-        alta.disabled = !tipoAlta;   // en Usuarios no se envía
-        filtrarRoles(tipoAlta);
-
-        const campoSub = document.getElementById('crearCampoSubdepartamento');
-        const selectSub = document.getElementById('crearSubdepartamento');
-        const subCuadro = document.getElementById('crearSubCuadro');
-        campoSub.style.display = '';
-        subCuadro.disabled = true;
-        subCuadro.value = '';
-        if (tipoAlta === 'departamento') {
-            // Jefe: no lleva subdepartamento. Se esconde y se deshabilita (no se envía -> se guarda NULL)
-            campoSub.style.display = 'none';
-            selectSub.disabled = true;
-        } else if (tipoAlta === 'subdepartamento') {
-            // Encargado/Gerente: solo 2 opciones, el subdepartamento del cuadro (elegido de entrada)
-            // o "Sin subdepartamento" (hay personas que están en el área pero sin subdepartamento).
-            // subCuadro recuerda el del cuadro por si el modal se reabre tras un error con "Sin subdepartamento"
-            const delCuadro = subCuadroInicial || subdepartamento || '';
-            subCuadro.value = delCuadro;
-            subCuadro.disabled = false;
-            selectSub.innerHTML = '';
-            selectSub.add(new Option(delCuadro, delCuadro, false, (subdepartamento || '') !== ''));
-            selectSub.add(new Option('Sin subdepartamento', '', false, (subdepartamento || '') === ''));
-            selectSub.disabled = false;
-        }
-
         document.getElementById('modalCrear').style.display = 'flex';
     }
 
@@ -247,7 +148,7 @@
 
     @if($errors->any() && old('form_crear'))
         // La validación falló al agregar: se reabre el modal con lo capturado (old)
-        abrirModalCrear(@json($origen === 'organigrama' ? old('departamento') : null), @json(old('subdepartamento')), @json($origen === 'organigrama' ? old('alta') : null), @json($origen === 'organigrama' ? old('sub_cuadro') : null));
+        abrirModalCrear(@json(old('subdepartamento')));
     @endif
 </script>
 @endpush

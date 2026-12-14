@@ -68,11 +68,11 @@
         </table>
     </div>
 
-    {{-- Modal Crear: partial compartido con el Organigrama (trae su CSS y las funciones JS
+    {{-- Modal Crear: partial (trae su CSS y las funciones JS
          llenarSubdepartamentos/normalizar que también usa el modal Editar de abajo) --}}
     @include('usuarios._modal-crear', ['rolesCrear' => $roles])
 
-    {{-- Modal Editar: partial compartido con el Organigrama (depende del de Crear de arriba) --}}
+    {{-- Modal Editar: partial (depende del de Crear de arriba) --}}
     @include('usuarios._modal-editar', ['rolesEditar' => $roles])
 @endsection
 
