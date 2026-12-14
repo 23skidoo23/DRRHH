@@ -294,6 +294,12 @@
     .node-sin-asignar .node-title { color: var(--baja); }
     .sin-personas { font-style: italic; opacity: 0.85; }
     .ayuda-organigrama { color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem; }
+
+    /* ----- Solo pestaña Por jefe directo ----- */
+    /* Aviso de empleados activos sin jefe asignado */
+    .aviso-sin-jefe { border: 1px solid #d97706; color: #b45309; background-color: rgba(217, 119, 6, 0.06); border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1.5rem; font-weight: 600; font-size: 0.9rem; }
+    /* Nombre del jefe con su columna de gente abierta */
+    .persona-link.jefe-abierto { font-weight: 700; text-decoration: underline; }
 </style>
 @endpush
 
@@ -319,8 +325,22 @@
     @include('organigrama._vistas')
 
     <div class="section-card" style="padding-bottom: 0.5rem;">
-        <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">Organigrama Corporativo de Puestos</h2>
-        <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">Estructura jerárquica organizacional del Grupo Ascencio.</p>
+        <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">{{ $modoJefes ? 'Organigrama por Jefe Directo' : 'Organigrama Corporativo de Puestos' }}</h2>
+        <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">
+            @if($modoJefes)
+                Personas a cargo según el jefe directo de cada empleado (datos laborales): el Jefe en su departamento;
+                Encargado, Gerente y demás en el subdepartamento del puesto de su gente. Solo empleados activos.
+            @else
+                Estructura jerárquica organizacional del Grupo Ascencio.
+            @endif
+        </p>
+        {{-- Por jefe directo: los empleados sin jefe no pueden salir en el árbol (el JOIN los deja fuera): solo se cuentan --}}
+        @if($modoJefes && $sinJefe > 0)
+            <div class="aviso-sin-jefe">
+                ⚠ {{ $sinJefe }} {{ $sinJefe === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen' }} jefe directo asignado.
+                Se asigna en Empleados → Editar datos laborales.
+            </div>
+        @endif
 
         <div class="tree-container" id="lienzoOrganigrama">
             {{-- Controles del mapa: dentro del marco pero fuera del árbol (no se mueven con él) --}}
@@ -367,7 +387,8 @@
                             // departamento y el cuadro quedaba en blanco en ese caso)
                             $hayJefe = count($personasDep['jefes']) > 0;
                             // Alta de persona a cargo: solo con permiso de Usuarios y en departamentos reales
-                            $puedeAgregar = $dep !== 'Sin departamento' && auth()->user()?->can('modules.usuarios');
+                            // En Por jefe directo no hay "+": ahí las personas salen de los empleados, no del modal de Usuarios
+                            $puedeAgregar = !$modoJefes && $dep !== 'Sin departamento' && auth()->user()?->can('modules.usuarios');
                         @endphp
                         {{-- data-departamento: para reabrir este departamento al regresar de agregar a alguien --}}
                         <li class="tree-item" data-departamento="{{ $dep }}">
@@ -421,12 +442,19 @@
                                                 <div class="sub-fila-personas">
                                                     {{-- Encargado y Gerente: mandan sobre su subdepartamento --}}
                                                     <div class="node-personas">
-                                                        @foreach(['Encargado', 'Gerente'] as $rol)
+                                                        @php
+                                                            // Por jefe directo: además de Encargado y Gerente puede haber otros roles
+                                                            // (Admin, RH...) que son jefe directo de alguien; van después, en su orden
+                                                            $rolesSub = $modoJefes
+                                                                ? array_unique(array_merge(['Encargado', 'Gerente'], array_keys($personasSub)))
+                                                                : ['Encargado', 'Gerente'];
+                                                        @endphp
+                                                        @foreach($rolesSub as $rol)
                                                             @foreach($personasSub[$rol] ?? [] as $p)
                                                                 @include('organigrama._persona', ['etiqueta' => $rol])
                                                             @endforeach
                                                         @endforeach
-                                                        @if(empty($personasSub['Encargado']) && empty($personasSub['Gerente']))
+                                                        @if(empty(array_filter($personasSub)))
                                                             <span class="node-persona sin-personas">Sin personas a cargo</span>
                                                         @endif
                                                     </div>
@@ -492,7 +520,7 @@
                 </ul>
             </div>
         </div>
-        <p class="ayuda-organigrama">Arrastra para moverte · Ctrl + rueda para acercar o alejar · Clic en un departamento para ver a sus personas a cargo.</p>
+        <p class="ayuda-organigrama">Arrastra para moverte · Ctrl + rueda para acercar o alejar · Clic en un departamento para ver a sus personas a cargo{{ $modoJefes ? ' · Clic en un nombre para ver a su gente' : '' }}.</p>
     </div>
 
     {{-- Modal "Agregar Usuario" compartido con Usuarios. Va FUERA del árbol: los nodos usan
@@ -677,7 +705,8 @@
     // Los modales (Agregar/Editar) están FUERA del marco: en pantalla completa no se verían.
     // Por eso, antes de abrirlos, se sale de pantalla completa
     document.addEventListener('click', (e) => {
-        if (document.fullscreenElement && e.target.closest('.btn-agregar-persona, .persona-link')) {
+        // (.persona-jefe = nombre en Por jefe directo: abre su gente DENTRO del mapa, no un modal → no sale)
+        if (document.fullscreenElement && e.target.closest('.btn-agregar-persona, .persona-link:not(.persona-jefe)')) {
             document.exitFullscreen();
         }
     }, true);
@@ -880,6 +909,10 @@
             document.querySelectorAll('.mostrar-personas').forEach(li => {
                 li.classList.remove('mostrar-personas');
             });
+            // Por jefe directo: al cambiar de cuadro se cierran las columnas de gente abiertas
+            // (sus nombres se ocultan, la columna quedaría "huérfana"). En Por estructura no hay ninguna.
+            document.querySelectorAll('.rama-jefe').forEach(lista => lista.remove());
+            document.querySelectorAll('.jefe-abierto').forEach(b => b.classList.remove('jefe-abierto'));
 
             // Si ya estaba visible, el clic solo lo oculta
             if (!estabaVisible) {
@@ -895,6 +928,31 @@
         // (también se ignoran los puestos: su clic abre la rama de empleados, ver clicPuesto)
         if (evento.target.closest('.persona-link, .btn-agregar-persona, .node-puesto-item')) return;
         togglePersonas(cuadro);
+    }
+
+    // ================= Por jefe directo: gente de un jefe =================
+    // Clic en el nombre de un jefe (solo en la pestaña Por jefe directo): debajo de SU cuadro (depto o subdepto)
+    // cuelga la columna de su gente, con la MISMA tarjeta y línea que la gente de un puesto (listaPersonas).
+    // La lista ya viene en la página (data-empleados), no se pide al servidor.
+    // Una columna a la vez por cuadro: otro nombre del mismo cuadro la cambia; el mismo nombre la cierra.
+    function clicJefeDirecto(boton) {
+        const cuadro = boton.closest('.tree-node');  // cuadro del departamento o del subdepartamento
+        const li = cuadro.parentElement;               // su <li> del árbol
+        mantenerFijo(boton, () => {
+            const abierta = li.querySelector(':scope > .rama-jefe');
+            const eraLaMisma = abierta && abierta.dataset.jefe === boton.dataset.jefe;
+            if (abierta) {
+                abierta.remove();
+                cuadro.querySelectorAll('.jefe-abierto').forEach(b => b.classList.remove('jefe-abierto'));
+            }
+            if (eraLaMisma) return; // segundo clic en el mismo nombre: solo se cierra
+
+            const lista = listaPersonas(JSON.parse(boton.dataset.empleados), true); // true: muestra el texto chico (puesto)
+            lista.classList.add('rama-jefe');
+            lista.dataset.jefe = boton.dataset.jefe;
+            cuadro.after(lista); // justo debajo del cuadro, antes de sus subdepartamentos o puestos
+            boton.classList.add('jefe-abierto');
+        });
     }
 
     // ================= Empleados por puesto =================

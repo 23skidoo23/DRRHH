@@ -49,6 +49,13 @@ class PuestoController extends Controller
 
     public function organigrama(Request $request): View
     {
+        // Las 2 pestañas usan ESTE método y la MISMA vista (organigrama.index), así se ven idénticas.
+        // Solo cambia de dónde salen las personas a cargo de cada cuadro:
+        //   Por estructura  (organigrama.index): usuarios según el modal (Departamento / SubDepartamento / Responsable)
+        //   Por jefe directo (organigrama.jefes): usuarios que son jefe directo de alguien (laborales_empleado.Jefe_Directo_ID),
+        //                                        en el depto/subdepto del PUESTO de su gente
+        $modoJefes = $request->routeIs('organigrama.jefes');
+
         $puestosTodos = Puesto::orderBy('Departamento')->orderBy('SubDepartamento')->orderBy('Nombre_Puesto')->get();
         $hierarchy = [];
         foreach ($puestosTodos as $puesto) {
@@ -69,7 +76,8 @@ class PuestoController extends Controller
         //      así nadie cambia de lugar por el cambio.
         // El Gerente ya NO se separa por sucursal (decisión del usuario, 12-08): solo subdepartamento.
         // LEFT JOIN para no perder usuarios sin Responsable.
-        $usuariosACargo = DB::table('usuarios as u')
+        // En modo jefe directo no se usa (lista vacía): ahí las personas salen de personasPorJefeDirecto()
+        $usuariosACargo = $modoJefes ? collect() : DB::table('usuarios as u')
             ->leftJoin('responsables as r', 'r.ID', '=', 'u.Responsable')
             ->whereIn('u.Rol', ['Jefe', 'Encargado', 'Gerente'])
             ->select('u.Nombre', 'u.Rol', 'u.Departamento', 'u.SubDepartamento')
@@ -125,6 +133,12 @@ class PuestoController extends Controller
             $aCargo[$dep]['subs'][$sub][$u->Rol][] = $u;
         }
 
+        // Modo jefe directo: las personas a cargo salen de los empleados (misma forma de $aCargo, así la vista no cambia)
+        $sinJefe = 0;
+        if ($modoJefes) {
+            [$aCargo, $sinJefe] = $this->personasPorJefeDirecto($request, $hierarchy, $buscarLlave);
+        }
+
         // Datos del modal "Agregar Usuario" (partial compartido con Usuarios). El botón solo se
         // muestra con permiso de Usuarios; si no lo tiene, no se consultan.
         $modal = [];
@@ -155,51 +169,65 @@ class PuestoController extends Controller
         // Departamento a dejar abierto al cargar (al regresar de agregar a alguien)
         $abrir = (string) $request->query('abrir', '');
 
-        return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir', 'conteoPuestos'), $modal));
+        return view('organigrama.index', array_merge(compact('hierarchy', 'aCargo', 'abrir', 'conteoPuestos', 'modoJefes', 'sinJefe'), $modal));
     }
 
     /**
-     * Organigrama "Por jefe directo": Departamento → Subdepartamento → Jefe (usuario) → sus empleados.
-     * Todo sale del EMPLEADO: su jefe de laborales_empleado.Jefe_Directo_ID y su depto/subdepto de su puesto.
-     * No usa usuarios.Departamento/SubDepartamento: así un jefe con gente en 2 subdepartamentos sale en los 2.
-     * Es dinámico: no hay nada guardado aparte, cada vez que se abre se arma con los JOIN.
+     * Personas a cargo para la pestaña "Por jefe directo" del organigrama.
+     * Usa el query que pidieron (laborales_empleado + usuarios + personales + puestos) para TODOS los jefes
+     * y solo empleados ACTIVOS. Todo sale del EMPLEADO: su jefe (Jefe_Directo_ID) y su depto/subdepto (su puesto).
+     * Así un jefe con gente en 2 subdepartamentos sale en los 2. Dinámico: nada guardado aparte.
+     *
+     * Devuelve [$aCargo, $sinJefe] con la MISMA forma que usa la vista organigrama.index:
+     *   $aCargo[depto] = ['jefes' => [...], 'subs' => [subdepto => [Rol => [...]]], 'sinAsignar' => []]
+     *   Rol "Jefe" → cuadro del departamento; Encargado, Gerente y cualquier otro rol → cuadro del subdepartamento.
+     * Cada persona trae ID, Nombre, Rol y 'empleados' (su gente, para la columna que se abre con el clic).
      */
-    public function organigramaJefes(Request $request): View
+    private function personasPorJefeDirecto(Request $request, array &$hierarchy, callable $buscarLlave): array
     {
-        // Mismo query base que pidieron (3 JOIN), para TODOS los jefes y solo empleados ACTIVOS.
-        // JOIN (INNER) con usuarios: los empleados sin jefe (Jefe_Directo_ID NULL) no salen aquí.
+        // JOIN (INNER) con usuarios: los empleados sin jefe (Jefe_Directo_ID NULL) no salen aquí
         $filas = DB::table('laborales_empleado as le')
             ->join('usuarios as u', 'u.ID', '=', 'le.Jefe_Directo_ID')
             ->join('personales as p', 'le.N_Empleado', '=', 'p.N_Empleado')
             ->join('puestos as pu', 'pu.ID', '=', 'le.ID_Puesto')
             ->where('le.Estatus', 'ACTIVO')
-            ->orderBy('pu.Departamento')
-            ->orderBy('pu.SubDepartamento')
             ->orderBy('u.Nombre')
             ->orderBy('p.Nombre_Completo')
             ->get([
                 'p.N_Empleado', 'p.Nombre_Completo', 'u.Nombre',
                 'pu.Departamento', 'pu.SubDepartamento', 'pu.Nombre_Puesto',
-                'u.ID as Jefe_ID', 'u.Rol as Jefe_Rol', // ID para agrupar (el nombre se puede repetir), Rol para mostrarlo
+                'u.ID as Jefe_ID', 'u.Rol as Jefe_Rol', // ID para agrupar (el nombre se puede repetir), Rol para el cuadro
             ]);
 
-        // MySQL regresa filas "planas"; aquí se acomodan en cajones: $arbol[depto][subdepto][ID del jefe]
-        $arbol = [];
+        // El nombre del empleado enlaza a su expediente solo si tiene permiso del módulo Empleados
+        $puedeVerDetalle = (bool) $request->user()?->can('modules.empleados');
+
+        $aCargo = [];
         foreach ($filas as $fila) {
-            $dep = trim((string) $fila->Departamento) ?: 'Sin departamento';
-            $sub = trim((string) $fila->SubDepartamento) ?: 'Sin subdepartamento';
+            // Mismo cuadro que en el árbol: se busca la llave ya existente (comparación sin acentos/mayúsculas)
+            $dep = $buscarLlave(array_keys($hierarchy), trim((string) $fila->Departamento) ?: 'Sin departamento');
+            $hierarchy[$dep] ??= [];
+            $sub = $buscarLlave(array_keys($hierarchy[$dep]), trim((string) $fila->SubDepartamento) ?: 'Sin subdepartamento');
+            $hierarchy[$dep][$sub] ??= [];
+            $aCargo[$dep] ??= ['jefes' => [], 'subs' => [], 'sinAsignar' => []];
 
-            // La primera vez que aparece este jefe en este subdepto se crea su cuadro
-            $arbol[$dep][$sub][$fila->Jefe_ID] ??= [
-                'nombre' => trim((string) $fila->Nombre),
-                'rol' => $fila->Jefe_Rol ?: 'Sin rol',
-                'empleados' => [],
-            ];
+            $rol = $fila->Jefe_Rol ?: 'Sin rol';
+            $esJefeDepartamento = $rol === 'Jefe'; // igual que la pestaña Por estructura
 
-            $arbol[$dep][$sub][$fila->Jefe_ID]['empleados'][] = [
-                'n_empleado' => $fila->N_Empleado,
+            // La primera vez que aparece este jefe en este cuadro se crea su persona (objeto: se comparte, no se copia)
+            $persona = $esJefeDepartamento
+                ? ($aCargo[$dep]['jefes'][$fila->Jefe_ID] ??= (object) ['ID' => $fila->Jefe_ID, 'Nombre' => trim((string) $fila->Nombre), 'Rol' => $rol, 'empleados' => []])
+                : ($aCargo[$dep]['subs'][$sub][$rol][$fila->Jefe_ID] ??= (object) ['ID' => $fila->Jefe_ID, 'Nombre' => trim((string) $fila->Nombre), 'Rol' => $rol, 'empleados' => []]);
+
+            // Tarjeta de la columna: nombre + puesto (el Jefe de depto puede tener gente en varios subdeptos: se agrega cuál)
+            $detalle = trim((string) $fila->Nombre_Puesto) ?: 'Sin puesto';
+            if ($esJefeDepartamento) {
+                $detalle .= ' · ' . $sub;
+            }
+            $persona->empleados[] = [
                 'nombre' => trim((string) $fila->Nombre_Completo),
-                'puesto' => trim((string) $fila->Nombre_Puesto),
+                'sucursal' => $detalle, // "sucursal" es el texto chico de la tarjeta (nombre que ya usa el JS del organigrama)
+                'url' => $puedeVerDetalle ? route('empleados.show', $fila->N_Empleado) : null,
             ];
         }
 
@@ -209,10 +237,7 @@ class PuestoController extends Controller
             ->whereNull('Jefe_Directo_ID')
             ->count();
 
-        // El nombre del empleado enlaza a su expediente solo si tiene permiso del módulo Empleados
-        $puedeVerDetalle = (bool) $request->user()?->can('modules.empleados');
-
-        return view('organigrama.jefes', compact('arbol', 'sinJefe', 'puedeVerDetalle'));
+        return [$aCargo, $sinJefe];
     }
 
     public function store(Request $request): RedirectResponse

@@ -1,5 +1,5 @@
-{{-- Selector entre las dos vistas del organigrama. Se incluye arriba de organigrama/index y organigrama/jefes.
-     La pestaña activa se marca con routeIs() (nombre de la ruta actual). --}}
+{{-- Pestañas del organigrama. Las 2 rutas (organigrama.index y organigrama.jefes) usan la MISMA vista
+     organigrama/index; la pestaña activa se marca con routeIs() (nombre de la ruta actual). --}}
 @once
     @push('styles')
     <style>

@@ -126,8 +126,9 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:modules.puestos')->group(function () {
         Route::resource('puestos', PuestoController::class)->except(['create', 'edit', 'show']);
         Route::get('/organigrama', [PuestoController::class, 'organigrama'])->name('organigrama.index');
-        // Organigrama por jefe directo (laborales_empleado.Jefe_Directo_ID): vista aparte, solo lectura
-        Route::get('/organigrama/jefes', [PuestoController::class, 'organigramaJefes'])->name('organigrama.jefes');
+        // Organigrama por jefe directo (laborales_empleado.Jefe_Directo_ID): MISMO método y vista que /organigrama,
+        // el método detecta esta ruta y cambia solo de dónde salen las personas a cargo
+        Route::get('/organigrama/jefes', [PuestoController::class, 'organigrama'])->name('organigrama.jefes');
         // Organigrama: empleados ACTIVOS de un puesto (JSON). Se pide con fetch al dar clic en el puesto
         Route::get('/organigrama/puestos/{puesto}/empleados', [PuestoController::class, 'empleadosPorPuesto'])
             ->whereNumber('puesto')->name('organigrama.puestos.empleados');
