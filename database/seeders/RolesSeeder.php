@@ -31,12 +31,12 @@ class RolesSeeder extends Seeder
 
         $roles = [
             'Admin'     => ['Administrador',     '#1d4ed8', ['modules' => array_keys(config('permissions.modules')), 'actions' => array_keys(config('permissions.actions'))]],
-            'RH'        => ['Recursos Humanos',  '#16a34a', ['modules' => $rhModulos, 'actions' => ['incapacidades_subir', 'incidencias_editar', 'incidencias_solicitar', 'incidencias_aprobar', 'vacaciones_solicitar', 'vacaciones_aprobar']]],
+            'RH'        => ['Recursos Humanos',  '#16a34a', ['modules' => $rhModulos, 'actions' => ['incapacidades_subir', 'incapacidades_solicitar', 'incapacidades_aprobar', 'incidencias_editar', 'incidencias_solicitar', 'incidencias_aprobar', 'vacaciones_solicitar', 'vacaciones_aprobar', 'horas_extras_solicitar', 'horas_extras_aprobar']]],
             // incidencias para todos: decisión 2026-11-03, temporal hasta ajustar los roles
-            'Nominas'   => ['Nóminas',           '#d97706', ['modules' => ['empleados', 'altas_imss', 'vacaciones', 'incidencias'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar']]],
-            'Jefe'      => ['Jefe',              '#64748b', ['modules' => ['vacaciones', 'incidencias'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar']]],
-            'Gerente'   => ['Gerente',           '#64748b', ['modules' => ['vacaciones', 'incidencias'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar']]],
-            'Encargado' => ['Encargado',         '#64748b', ['modules' => ['vacaciones', 'incidencias'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar']]],
+            'Nominas'   => ['Nóminas',           '#d97706', ['modules' => ['empleados', 'altas_imss', 'vacaciones', 'incapacidades', 'incidencias', 'horas_extras'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar', 'incapacidades_solicitar', 'horas_extras_solicitar']]],
+            'Jefe'      => ['Jefe',              '#64748b', ['modules' => ['vacaciones', 'incapacidades', 'incidencias', 'horas_extras'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar', 'incapacidades_solicitar', 'horas_extras_solicitar']]],
+            'Gerente'   => ['Gerente',           '#64748b', ['modules' => ['vacaciones', 'incapacidades', 'incidencias', 'horas_extras'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar', 'incapacidades_solicitar', 'horas_extras_solicitar']]],
+            'Encargado' => ['Encargado',         '#64748b', ['modules' => ['vacaciones', 'incapacidades', 'incidencias', 'horas_extras'], 'actions' => ['incidencias_solicitar', 'vacaciones_solicitar', 'incapacidades_solicitar', 'horas_extras_solicitar']]],
         ];
 
         foreach ($roles as $name => [$description, $color, $grant]) {

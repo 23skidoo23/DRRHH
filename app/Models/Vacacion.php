@@ -14,7 +14,10 @@ class Vacacion extends Model
 
     protected $casts = [
         'Fecha_Solicitud' => 'datetime',
+        'VoBo_Jefe_Fecha' => 'datetime',
         'Fecha_Revision'  => 'datetime',
+        'Subido_Nomina'   => 'boolean',
+        'Nomina_Fecha'    => 'datetime',
     ];
 
     public const ESTATUS_PENDIENTE = 'PENDIENTE';

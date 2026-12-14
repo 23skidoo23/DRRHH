@@ -106,6 +106,15 @@
                         </select>
                     </div>
 
+                    <div class="filter-group">
+                        <label for="matrix_tipo_pago">Tipo de Pago:</label>
+                        <select id="matrix_tipo_pago" name="matrix_tipo_pago" class="form-control" style="min-width: 140px;">
+                            <option value="">-- Todos --</option>
+                            <option value="Semanal" {{ ($sel_tipo_pago ?? '') === 'Semanal' ? 'selected' : '' }}>Semanal</option>
+                            <option value="Quincenal" {{ ($sel_tipo_pago ?? '') === 'Quincenal' ? 'selected' : '' }}>Quincenal</option>
+                        </select>
+                    </div>
+
                     <div style="display: flex; gap: 0.5rem; align-items: flex-end;">
                         <button type="submit" class="btn-primary-action">
                             Consultar
@@ -120,6 +129,16 @@
                             </svg>
                             Exportar a Excel
                         </button>
+                        @can('actions.incidencias_editar')
+                        <button type="button" class="btn-prenomina-export" onclick="openPrenominaModal()" title="Descargar formato institucional de Prenómina (.xlsx)">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            Prenómina (.xlsx)
+                        </button>
+                        @endcan
                     </div>
                 </div>
             </form>
@@ -163,6 +182,26 @@
                 </div>
             </div>
 
+            <!-- Leyenda de Nomenclatura -->
+            <div class="matrix-legend-bar">
+                <span class="matrix-legend-title">Nomenclatura:</span>
+                <div class="matrix-legend-items">
+                    <span class="legend-item"><span class="matrix-badge m-asistencia">A</span> Asistencia</span>
+                    <span class="legend-item"><span class="matrix-badge m-retardo">R</span> Retardo</span>
+                    <span class="legend-item"><span class="matrix-badge m-falta">F</span> Falta (FI)</span>
+                    <span class="legend-item"><span class="matrix-badge m-justificado">J</span> Justificado (FJ)</span>
+                    <span class="legend-item"><span class="matrix-badge m-vacacion">V</span> Vacaciones (VAC)</span>
+                    <span class="legend-item"><span class="matrix-badge m-incapacity">I</span> Incapacidad</span>
+                    <span class="legend-item"><span class="matrix-badge m-descanso">D</span> Descanso</span>
+                    <span class="legend-item"><span class="matrix-badge m-rh-code">PCS</span> Permiso c/ goce</span>
+                    <span class="legend-item"><span class="matrix-badge m-rh-code">PSS</span> Permiso s/ goce</span>
+                    <span class="legend-item"><span class="matrix-badge m-rh-code">SUSP</span> Suspensión</span>
+                    <span class="legend-item"><span class="matrix-badge m-rh-code">FEST</span> Festivo</span>
+                    <span class="legend-item"><span class="matrix-badge m-rh-code">INC</span> Incap. interna</span>
+                    <span class="legend-item"><span class="legend-pending-dot"></span> Solicitud pendiente</span>
+                </div>
+            </div>
+
             <div class="matrix-pagination-bar">
                 <span id="matrixPaginationInfo">—</span>
                 <div style="display: flex; gap: 0.4rem;">
@@ -181,14 +220,25 @@
                             <th onclick="sortMatrixTable(3, false)" style="cursor: pointer; user-select: none;" title="Ordenar por sucursal física">Física <span class="sort-icon">⇅</span></th>
                             <th onclick="sortMatrixTable(4, false)" style="cursor: pointer; user-select: none;" title="Ordenar por horario">Horario <span class="sort-icon">⇅</span></th>
                             <th onclick="sortMatrixTable(5, true)" style="cursor: pointer; user-select: none; text-align: center; white-space: nowrap;" title="Ordenar por total de minutos tarde en el rango">Min. Tarde <span class="sort-icon">⇅</span></th>
+                            @php
+                                $diasCortos = [1 => 'L', 2 => 'Ma', 3 => 'Mi', 4 => 'J', 5 => 'V', 6 => 'S', 7 => 'D'];
+                            @endphp
                             @foreach($matrixDates as $index => $dateStr)
-                                <th class="date-header-cell" title="Ordenar por la asistencia del día {{ \Carbon\Carbon::parse($dateStr)->format('d/m/Y') }}" onclick="sortMatrixTable({{ 6 + $index }}, false)" style="cursor: pointer; user-select: none; text-align: center; vertical-align: middle; padding: 0.4rem 0.25rem;">
-                                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 24px;">
-                                        <span style="font-size: 0.8rem; font-weight: 700;">{{ \Carbon\Carbon::parse($dateStr)->format('d') }}</span>
-                                        <span class="sort-icon" style="font-size: 0.65rem; opacity: 0.5;">⇅</span>
+                                @php
+                                    $cDate = \Carbon\Carbon::parse($dateStr);
+                                    $diaLetra = $diasCortos[$cDate->dayOfWeekIso] ?? '';
+                                    $esDomHeader = $cDate->dayOfWeekIso === 7;
+                                @endphp
+                                <th class="date-header-cell" title="Ordenar por la asistencia del {{ $cDate->locale('es')->isoFormat('dddd DD/MM/YYYY') }}" onclick="sortMatrixTable({{ 6 + $index }}, false)" style="cursor: pointer; user-select: none; text-align: center; vertical-align: middle; padding: 0.4rem 0.25rem;">
+                                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 24px;">
+                                        <span style="font-size: 0.8rem; font-weight: 700;">{{ $cDate->format('d') }}</span>
+                                        <span style="font-size: 0.64rem; font-weight: 700; color: {{ $esDomHeader ? '#dc2626' : 'var(--text-muted)' }}; line-height: 1;">{{ $diaLetra }}</span>
+                                        <span class="sort-icon" style="font-size: 0.6rem; opacity: 0.45;">⇅</span>
                                     </div>
                                 </th>
                             @endforeach
+                            <th onclick="sortMatrixTable({{ 6 + count($matrixDates) }}, true)" style="cursor: pointer; user-select: none; text-align: center; white-space: nowrap;" title="Total de horas extras aprobadas en el rango">Hrs. Extra <span class="sort-icon">⇅</span></th>
+                            <th onclick="sortMatrixTable({{ 7 + count($matrixDates) }}, true)" style="cursor: pointer; user-select: none; text-align: right; white-space: nowrap;" title="Importe total de horas extras aprobadas en el rango">Importe HE <span class="sort-icon">⇅</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -253,16 +303,29 @@
                                             <span class="matrix-badge m-incapacity" title="Incapacidad">I</span>
                                         @elseif($code === 'D')
                                             <span class="matrix-badge m-descanso" title="Día de descanso">D</span>
+                                        @elseif(in_array($code, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true))
+                                            <span class="matrix-badge m-rh-code" title="{{ $code }}">{{ $code === 'INC INT' ? 'INC' : $code }}</span>
                                         @endif
                                         @if($pendingSol)
                                             <span class="pending-dot" title="Solicitud pendiente: {{ $pendingSol['tipo_solicitado'] }}"></span>
                                         @endif
                                     </td>
                                 @endforeach
+                                @php
+                                    $heHrs = (float) ($row['horas_extras'] ?? 0);
+                                    $heImp = (float) ($row['importe_horas_extras'] ?? 0);
+                                    $heHrsFmt = rtrim(rtrim(number_format($heHrs, 2, '.', ''), '0'), '.');
+                                @endphp
+                                <td class="text-center" style="white-space: nowrap; font-weight: 700; color: {{ $heHrs > 0 ? '#0284c7' : 'var(--text-muted)' }};">
+                                    {{ $heHrs > 0 ? $heHrsFmt . ' h' : '0' }}
+                                </td>
+                                <td style="text-align: right; white-space: nowrap; font-weight: 700; color: {{ $heImp > 0 ? '#0f766e' : 'var(--text-muted)' }};">
+                                    {{ $heImp > 0 ? '$' . number_format($heImp, 2) : '$0.00' }}
+                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ 7 + count($matrixDates) }}" class="no-records-row">No hay registros que coincidan con los filtros establecidos.</td>
+                                <td colspan="{{ 9 + count($matrixDates) }}" class="no-records-row">No hay registros que coincidan con los filtros establecidos.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -360,7 +423,7 @@
                                 </td>
                                 <td style="white-space: nowrap;">
                                     @if($sol->Estatus === 'PENDIENTE')
-                                        @can('actions.incidencias_aprobar')
+@can('actions.incidencias_aprobar')
                                             <div style="display: flex; gap: 0.4rem;">
                                                 <button type="button" class="btn-action-approve" onclick="approveSolicitud({{ $sol->id }}, this)">
                                                     Aprobar
@@ -581,7 +644,7 @@
                 </div>
                 <p id="md-pending-justificacion" style="font-size: 0.84rem; color: var(--text-main); margin: 0.25rem 0; line-height: 1.4;"></p>
                 <div id="md-pending-meta" style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.35rem;"></div>
-                @can('actions.incidencias_aprobar')
+@can('actions.incidencias_aprobar')
                     <div style="display: flex; gap: 0.5rem; margin-top: 0.75rem;">
                         <button type="button" class="btn-action-approve" onclick="approveCurrentModalSolicitud(this)" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;">
                             ✓ Aprobar y Aplicar
@@ -594,11 +657,16 @@
             </div>
         </div>
         <div class="modal-footer">
-            <div style="display: flex; justify-content: space-between; width: 100%; align-items: center; gap: 1rem;">
-                <div>
+            <div style="display: flex; justify-content: space-between; width: 100%; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                     @can('actions.incidencias_solicitar')
-                    <button type="button" id="md-btn-solicitar" class="btn-primary-action" onclick="openMatrixEditFromDetail()" style="padding: 0.5rem 1rem; font-size: 0.85rem; height: auto;">
+                    <button type="button" id="md-btn-solicitar" class="btn-primary-action" onclick="openMatrixEditFromDetail()" style="padding: 0.5rem 0.95rem; font-size: 0.82rem; height: auto;">
                         Solicitar cambio / Justificar
+                    </button>
+                    @endcan
+                    @can('actions.incidencias_editar')
+                    <button type="button" class="btn-rh-direct" onclick="openDirectRhCodeFromDetail()">
+                        Código RH (PCS/PSS/SUSP/FEST)
                     </button>
                     @endcan
                 </div>
@@ -652,6 +720,122 @@
                 Enviar Solicitud
             </button>
         </div>
+    </div>
+</div>
+@endcan
+
+@can('actions.incidencias_editar')
+<!-- MODAL PARA APLICAR CÓDIGO RH DIRECTO (SIN AUTORIZACIÓN) -->
+<div id="directRhCodeModal" class="modal-overlay hidden">
+    <div class="modal-content card animate-fade-in" style="max-width: 470px;">
+        <div class="modal-header">
+            <h4>Aplicar Código RH Directo</h4>
+            <button type="button" class="btn-close-modal" onclick="closeDirectRhCodeModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;">
+                <h5 id="drh-emp-name" style="font-size: 0.95rem; font-weight: 700; margin: 0; color: var(--text-main);">---</h5>
+                <p id="drh-emp-meta" style="font-size: 0.8rem; color: var(--text-muted); margin: 0.15rem 0 0 0;">Fecha: ---</p>
+            </div>
+
+            <div style="background-color: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.25); color: #1e40af; padding: 0.6rem 0.75rem; border-radius: 8px; font-size: 0.78rem; line-height: 1.35;">
+                Estos códigos especiales se aplican <strong>directamente</strong> en la asistencia y en el formato de Prenómina (sin pasar por solicitud).
+            </div>
+
+            <input type="hidden" id="drh-emp">
+            <input type="hidden" id="drh-fecha">
+
+            <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+                <div>
+                    <label for="drh-tipo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Código de Prenómina:</label>
+                    <select id="drh-tipo" class="form-control" style="width: 100%; margin-top: 0.25rem;">
+                        <option value="PCS">PCS — Permiso con goce de sueldo</option>
+                        <option value="PSS">PSS — Permiso sin goce de sueldo</option>
+                        <option value="SUSP">SUSP — Suspensión</option>
+                        <option value="FEST">FEST — Día festivo</option>
+                        <option value="INC INT">INC INT — Incapacidad interna</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="drh-justificacion" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Comentario / Nota (opcional):</label>
+                    <textarea id="drh-justificacion" rows="3" class="form-control-modal" placeholder="Ej. Memorándum autorizado, día festivo oficial..."></textarea>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" onclick="closeDirectRhCodeModal()">Cancelar</button>
+            <button type="button" class="btn-primary-action" onclick="submitDirectRhCode(this)" style="height: auto; padding: 0.55rem 1.2rem;">
+                Aplicar Directamente
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL PARA DESCARGAR PRENÓMINA (.XLSX) -->
+<div id="prenominaExportModal" class="modal-overlay hidden" onclick="if (event.target === this) closePrenominaModal()">
+    <div class="modal-content card animate-fade-in" style="max-width: 500px;">
+        <div class="modal-header">
+            <h4>Descargar Prenómina (.xlsx)</h4>
+            <button type="button" class="btn-close-modal" onclick="closePrenominaModal()">&times;</button>
+        </div>
+        <form method="GET" action="{{ route('incidencias.exportarPrenomina') }}" onsubmit="closePrenominaModal()">
+            <div class="modal-body">
+                <p class="modal-desc">Genera el archivo nativo de Excel con la estructura semanal de Prenómina (nomenclatura, fórmulas de DÍAS / SÉPTIMO / TOTAL y columnas de Horas Extras).</p>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <div class="form-group-modal">
+                        <label for="pn-start">Inicio (Miércoles):</label>
+                        <input type="date" id="pn-start" name="start_date" class="form-control-modal" required onchange="onPrenominaStartChange()">
+                    </div>
+                    <div class="form-group-modal">
+                        <label for="pn-end">Fin (Martes):</label>
+                        <input type="date" id="pn-end" name="end_date" class="form-control-modal" required>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <div class="form-group-modal">
+                        <label for="pn-semana">Número de Semana:</label>
+                        <input type="number" id="pn-semana" name="semana" min="1" max="53" class="form-control-modal" required>
+                    </div>
+                    <div class="form-group-modal">
+                        <label for="pn-tipo-pago">Tipo de Pago:</label>
+                        <select id="pn-tipo-pago" name="tipo_pago" class="form-control-modal">
+                            <option value="Semanal" selected>Semanal</option>
+                            <option value="Quincenal">Quincenal</option>
+                            <option value="Todos">Todos</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <div class="form-group-modal">
+                        <label for="pn-sucursal">Sucursal (opcional):</label>
+                        <select id="pn-sucursal" name="sucursal" class="form-control-modal">
+                            <option value="">-- Todas --</option>
+                            @foreach($sucursalesList as $suc)
+                                <option value="{{ $suc }}" {{ $sel_sucursal == $suc ? 'selected' : '' }}>{{ $suc }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group-modal">
+                        <label for="pn-depto">Departamento (opcional):</label>
+                        <select id="pn-depto" name="departamento" class="form-control-modal">
+                            <option value="">-- Todos --</option>
+                            @foreach($departamentosList as $dep)
+                                <option value="{{ $dep }}" {{ $sel_departamento == $dep ? 'selected' : '' }}>{{ $dep }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" onclick="closePrenominaModal()">Cancelar</button>
+                <button type="submit" class="btn-prenomina-export" style="height: auto; padding: 0.55rem 1.2rem;">
+                    Descargar .xlsx
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 @endcan
@@ -754,6 +938,44 @@
     .m-vacacion { background-color: #dbeafe; color: #2563eb; border: 1px solid rgba(37, 99, 235, 0.2); }
     .m-incapacity { background-color: #f3e8ff; color: #9333ea; border: 1px solid rgba(147, 51, 234, 0.2); }
     .m-descanso { background-color: var(--bg-page); color: var(--text-muted); border: 1px solid var(--border-color); opacity: 0.6; }
+    .m-rh-code {
+        background-color: #ede9fe;
+        color: #5b21b6;
+        border: 1px solid rgba(109, 40, 217, 0.25);
+        width: auto;
+        min-width: 24px;
+        padding: 0 4px;
+        font-size: 0.62rem;
+    }
+
+    .btn-prenomina-export {
+        background-color: #1d4ed8;
+        color: #ffffff;
+        border: none;
+        border-radius: 8px;
+        padding: 0.55rem 1.1rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        height: 38px;
+        transition: background-color var(--transition-speed) ease;
+    }
+    .btn-prenomina-export:hover { background-color: #1e40af; }
+
+    .btn-rh-direct {
+        background-color: rgba(109, 40, 217, 0.1);
+        color: #5b21b6;
+        border: 1px solid rgba(109, 40, 217, 0.28);
+        border-radius: 8px;
+        padding: 0.5rem 0.85rem;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .btn-rh-direct:hover { background-color: #6d28d9; color: #ffffff; }
 
     .matrix-retardo-wrap {
         display: inline-flex;
@@ -1153,6 +1375,49 @@
         border-bottom: 1px solid var(--border-color);
         font-size: 0.8rem;
         color: var(--text-muted);
+    }
+
+    .matrix-legend-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.55rem 0.9rem;
+        padding: 0.65rem 1.25rem;
+        background-color: var(--bg-page);
+        border-bottom: 1px solid var(--border-color);
+        font-size: 0.74rem;
+        color: var(--text-muted);
+    }
+
+    .matrix-legend-title {
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--text-main);
+        font-size: 0.7rem;
+    }
+
+    .matrix-legend-items {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem 0.85rem;
+    }
+
+    .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        white-space: nowrap;
+        font-weight: 500;
+    }
+
+    .legend-pending-dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background-color: #f59e0b;
     }
 
     .matrix-pagination-bar .btn-secondary:disabled {
@@ -1967,6 +2232,22 @@
                 badgeHtml = `<span class="status-badge badge-off">Día de descanso</span>`;
                 obsText = `Día no laborable / Fin de semana según la programación de la jornada.`;
                 break;
+            case 'PCS':
+            case 'PSS':
+            case 'SUSP':
+            case 'FEST':
+            case 'INC INT': {
+                const labelsRh = {
+                    'PCS': 'Permiso con goce de sueldo (PCS)',
+                    'PSS': 'Permiso sin goce de sueldo (PSS)',
+                    'SUSP': 'Suspensión (SUSP)',
+                    'FEST': 'Día festivo (FEST)',
+                    'INC INT': 'Incapacidad interna (INC INT)'
+                };
+                badgeHtml = `<span class="status-badge badge-incapacity">${labelsRh[code] || code}</span>`;
+                obsText = `Código especial aplicado directamente por Recursos Humanos para Prenómina.`;
+                break;
+            }
             default:
                 badgeHtml = `<span class="status-badge badge-off">Sin registro</span>`;
                 obsText = `Sin marcas de asistencia registradas aún para esta fecha.`;
@@ -2145,6 +2426,117 @@
         // Mostrar modal de edición
         const editModal = document.getElementById('matrixEditModal');
         if (editModal) editModal.classList.remove('hidden');
+    }
+
+    // --- CÓDIGO RH DIRECTO (PCS/PSS/SUSP/FEST/INC INT) ---
+    function openDirectRhCodeFromDetail() {
+        closeMatrixDetailModal();
+        const data = window.currentCellData;
+        if (!data) return;
+
+        document.getElementById('drh-emp-name').textContent = data.empName;
+        const parts = data.fechaStr.split('-');
+        const fmt = (parts.length === 3) ? `${parts[2]}/${parts[1]}/${parts[0]}` : data.fechaStr;
+        document.getElementById('drh-emp-meta').textContent = `Fecha: ${fmt} | # EMP: ${data.nEmp}`;
+        document.getElementById('drh-emp').value = data.nEmp;
+        document.getElementById('drh-fecha').value = data.fechaStr;
+        const tipoSel = document.getElementById('drh-tipo');
+        if (['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'].includes(data.code)) {
+            tipoSel.value = data.code;
+        } else {
+            tipoSel.value = 'PCS';
+        }
+        document.getElementById('drh-justificacion').value = data.justificacion || '';
+        document.getElementById('directRhCodeModal').classList.remove('hidden');
+    }
+
+    function closeDirectRhCodeModal() {
+        document.getElementById('directRhCodeModal')?.classList.add('hidden');
+    }
+
+    async function submitDirectRhCode(btnEl) {
+        const nEmpleado = document.getElementById('drh-emp').value;
+        const fecha = document.getElementById('drh-fecha').value;
+        const tipo = document.getElementById('drh-tipo').value;
+        const justificacion = document.getElementById('drh-justificacion').value.trim();
+
+        btnEl.disabled = true;
+        const orig = btnEl.textContent;
+        btnEl.textContent = 'Aplicando...';
+
+        try {
+            const resp = await fetch(`{{ route('incidencias.aplicarDirecto') }}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                },
+                body: JSON.stringify({
+                    n_empleado: parseInt(nEmpleado, 10),
+                    fecha: fecha,
+                    tipo_incidencia: tipo,
+                    justificacion: justificacion
+                })
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok || !payload.success) {
+                throw new Error(payload.error || 'No se pudo aplicar el código.');
+            }
+
+            closeDirectRhCodeModal();
+            await Swal.fire({
+                icon: 'success',
+                title: 'Código aplicado',
+                text: payload.message || `Se aplicó ${tipo} correctamente.`,
+                confirmButtonText: 'Aceptar',
+                confirmButtonColor: '#2563eb'
+            });
+            location.reload();
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message || 'Error al aplicar el código.', confirmButtonText: 'Entendido' });
+            btnEl.disabled = false;
+            btnEl.textContent = orig;
+        }
+    }
+
+    // --- MODAL DE DESCARGA DE PRENÓMINA (.XLSX) ---
+    function isoWeekNumber(dateObj) {
+        const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+        const dayNum = d.getUTCDay() || 7;
+        d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+    }
+
+    function openPrenominaModal() {
+        const startInput = document.getElementById('pn-start');
+        const endInput = document.getElementById('pn-end');
+        const semInput = document.getElementById('pn-semana');
+        if (startInput && !startInput.value) {
+            // Calcular el Miércoles más reciente
+            const d = new Date(HOY_MX + 'T12:00:00');
+            while (d.getDay() !== 3) { // 3 = Miércoles
+                d.setDate(d.getDate() - 1);
+            }
+            startInput.value = d.toISOString().slice(0, 10);
+            onPrenominaStartChange();
+        }
+        document.getElementById('prenominaExportModal')?.classList.remove('hidden');
+    }
+
+    function onPrenominaStartChange() {
+        const startVal = document.getElementById('pn-start')?.value;
+        if (!startVal) return;
+        const start = new Date(startVal + 'T12:00:00');
+        const end = new Date(start);
+        end.setDate(end.getDate() + 6);
+        document.getElementById('pn-end').value = end.toISOString().slice(0, 10);
+        document.getElementById('pn-semana').value = isoWeekNumber(end);
+    }
+
+    function closePrenominaModal() {
+        document.getElementById('prenominaExportModal')?.classList.add('hidden');
     }
 
     function closeMatrixEditModal() {

@@ -828,12 +828,11 @@
             </a>
 
             <!-- 11. Incapacidades -->
-            <a href="#incapacidades" class="menu-item menu-item-soon" data-perm="actions.incapacidades_subir">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <a href="{{ route('incapacidades.index') }}" class="menu-item {{ Request::is('incapacidades*') ? 'active' : '' }}" data-perm="modules.incapacidades">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="menu-icon">
                     <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
                 </svg>
                 <span>Incapacidades</span>
-                <span class="menu-item-soon-tag">Próx</span>
             </a>
 
             <!-- 12. Diario -->
@@ -849,7 +848,7 @@
 
             <!-- 13. Asistencias y Checadores (Desplegable en Acordeón) -->
             <div class="menu-item-group" style="display: flex; flex-direction: column;">
-                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('incidencias*') || Request::is('checadores*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.incidencias,modules.checadores">
+                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('incidencias*') || Request::is('horas-extras*') || Request::is('checadores*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.incidencias,modules.horas_extras,modules.checadores">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="menu-icon">
                         <circle cx="12" cy="12" r="10"></circle>
                         <polyline points="12 6 12 12 14 14"></polyline>
@@ -859,7 +858,7 @@
                         <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>
                 </a>
-                <div class="menu-subitems {{ Request::is('incidencias*') || Request::is('checadores*') ? '' : 'hidden' }}">
+                <div class="menu-subitems {{ Request::is('incidencias*') || Request::is('horas-extras*') || Request::is('checadores*') ? '' : 'hidden' }}">
                     <a href="{{ route('incidencias.index') }}" class="menu-item menu-subitem {{ Request::is('incidencias*') && !Request::is('incidencias/reportes*') ? 'active' : '' }}" data-perm="modules.incidencias">
                         <span class="subitem-bullet"></span>
                         <span>Incidencias y Asistencias</span>
@@ -867,6 +866,10 @@
                     <a href="{{ route('incidencias.reportes') }}" class="menu-item menu-subitem {{ Request::is('incidencias/reportes*') ? 'active' : '' }}" data-perm="modules.incidencias">
                         <span class="subitem-bullet"></span>
                         <span>Reportes de Asistencia</span>
+                    </a>
+                    <a href="{{ route('horas-extras.index') }}" class="menu-item menu-subitem {{ Request::is('horas-extras*') ? 'active' : '' }}" data-perm="modules.horas_extras">
+                        <span class="subitem-bullet"></span>
+                        <span>Horas Extras</span>
                     </a>
                     <a href="{{ route('checadores.hikcentral.index') }}" class="menu-item menu-subitem {{ Request::is('checadores-hikcentral*') ? 'active' : '' }}" data-perm="modules.checadores">
                         <span class="subitem-bullet"></span>
@@ -1274,7 +1277,7 @@
             </div>
         </div>
     </div>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="{{ asset('vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
     @stack('scripts')
 </body>
 </html>

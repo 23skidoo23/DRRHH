@@ -19,6 +19,8 @@ use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\EstimadoController;
 use App\Http\Controllers\DiarioController;
 use App\Http\Controllers\VacacionController;
+use App\Http\Controllers\IncapacidadController;
+use App\Http\Controllers\HoraExtraController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\ChecadorController;
 use App\Http\Controllers\ChecadorSyncController;
@@ -156,6 +158,12 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:modules.vacaciones')->group(function () {
         Route::get('/vacaciones', [VacacionController::class, 'index'])->name('vacaciones.index');
+        Route::get('/vacaciones/empleado/{n_empleado}/historial', [VacacionController::class, 'historialEmpleado'])
+            ->whereNumber('n_empleado')->name('vacaciones.historial');
+        // Paso 1 (Jefe directo), rechazo y check de nóminas: la autorización fina se valida en VacacionController
+        Route::post('/vacaciones/{id}/vobo-jefe', [VacacionController::class, 'voboJefe'])->name('vacaciones.voboJefe');
+        Route::post('/vacaciones/{id}/rechazar', [VacacionController::class, 'rechazar'])->name('vacaciones.rechazar');
+        Route::post('/vacaciones/{id}/nomina', [VacacionController::class, 'toggleNomina'])->name('vacaciones.nomina');
     });
 
     Route::middleware('can:actions.vacaciones_solicitar')->group(function () {
@@ -163,8 +171,42 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('can:actions.vacaciones_aprobar')->group(function () {
+        // Paso 2 (visto bueno final de RH / Admin)
         Route::post('/vacaciones/{id}/aprobar', [VacacionController::class, 'aprobar'])->name('vacaciones.aprobar');
-        Route::post('/vacaciones/{id}/rechazar', [VacacionController::class, 'rechazar'])->name('vacaciones.rechazar');
+    });
+
+    Route::middleware('can:modules.incapacidades')->group(function () {
+        Route::get('/incapacidades', [IncapacidadController::class, 'index'])->name('incapacidades.index');
+        Route::get('/incapacidades/empleado/{n_empleado}/historial', [IncapacidadController::class, 'historialEmpleado'])
+            ->whereNumber('n_empleado')->name('incapacidades.historial');
+        Route::post('/incapacidades/{id}/vobo-jefe', [IncapacidadController::class, 'voboJefe'])->name('incapacidades.voboJefe');
+        Route::post('/incapacidades/{id}/rechazar', [IncapacidadController::class, 'rechazar'])->name('incapacidades.rechazar');
+        Route::post('/incapacidades/{id}/nomina', [IncapacidadController::class, 'toggleNomina'])->name('incapacidades.nomina');
+    });
+
+    Route::middleware('can:actions.incapacidades_solicitar')->group(function () {
+        Route::post('/incapacidades', [IncapacidadController::class, 'store'])->name('incapacidades.store');
+    });
+
+    Route::middleware('can:actions.incapacidades_aprobar')->group(function () {
+        Route::post('/incapacidades/{id}/aprobar', [IncapacidadController::class, 'aprobar'])->name('incapacidades.aprobar');
+    });
+
+    Route::middleware('can:modules.horas_extras')->group(function () {
+        Route::get('/horas-extras', [HoraExtraController::class, 'index'])->name('horas-extras.index');
+        Route::get('/horas-extras/empleado/{n_empleado}/historial', [HoraExtraController::class, 'historialEmpleado'])
+            ->whereNumber('n_empleado')->name('horas-extras.historial');
+        Route::post('/horas-extras/{id}/vobo-jefe', [HoraExtraController::class, 'voboJefe'])->name('horas-extras.voboJefe');
+        Route::post('/horas-extras/{id}/rechazar', [HoraExtraController::class, 'rechazar'])->name('horas-extras.rechazar');
+        Route::post('/horas-extras/{id}/nomina', [HoraExtraController::class, 'toggleNomina'])->name('horas-extras.nomina');
+    });
+
+    Route::middleware('can:actions.horas_extras_solicitar')->group(function () {
+        Route::post('/horas-extras', [HoraExtraController::class, 'store'])->name('horas-extras.store');
+    });
+
+    Route::middleware('can:actions.horas_extras_aprobar')->group(function () {
+        Route::post('/horas-extras/{id}/aprobar', [HoraExtraController::class, 'aprobar'])->name('horas-extras.aprobar');
     });
 
     Route::middleware('can:modules.incidencias')->group(function () {
@@ -189,8 +231,10 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('can:actions.incidencias_editar')->group(function () {
-        // Auto-guardado del checador y desactivar una incidencia del historial
+        // Auto-guardado del checador, códigos directos de RH (PCS/PSS/SUSP/FEST/INC INT), desactivar incidencias y descarga de Prenómina (.xlsx)
         Route::post('/incidencias/auto-guardar-lote', [IncidenciaController::class, 'autoGuardarLote'])->name('incidencias.autoGuardarLote');
+        Route::post('/incidencias/aplicar-directo', [IncidenciaController::class, 'aplicarIncidenciaDirecta'])->name('incidencias.aplicarDirecto');
+        Route::get('/incidencias/exportar-prenomina', [IncidenciaController::class, 'exportarPrenomina'])->name('incidencias.exportarPrenomina');
         Route::post('/incidencias/{id}/desactivar', [IncidenciaController::class, 'desactivarIncidencia'])->name('incidencias.desactivar');
     });
 

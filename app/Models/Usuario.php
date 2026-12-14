@@ -48,7 +48,9 @@ class Usuario extends Model implements AuthenticatableContract, AuthorizableCont
     {
         return in_array($this->Rol, ['Admin', 'RH', 'Nominas'], true)
             || $this->hasPermission('actions.incidencias_aprobar')
-            || $this->hasPermission('actions.vacaciones_aprobar');
+            || $this->hasPermission('actions.vacaciones_aprobar')
+            || $this->hasPermission('actions.incapacidades_aprobar')
+            || $this->hasPermission('actions.horas_extras_aprobar');
     }
 
     /**

@@ -6,8 +6,10 @@ use App\Models\Personal;
 use App\Models\LaboralEmpleado;
 use App\Models\Vacacion;
 use App\Models\Incapacidad;
+use App\Models\HoraExtra;
 use App\Models\Incidencia;
 use App\Models\SolicitudIncidencia;
+use App\Models\HistorialCambio;
 use App\Models\Checador;
 use App\Services\HikCentralService;
 use App\Support\AsistenciaHelper;
@@ -16,6 +18,12 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
 
 class IncidenciaController extends Controller
 {
@@ -56,6 +64,7 @@ class IncidenciaController extends Controller
         $sel_sucursal = $request->input('matrix_sucursal');
         $sel_puesto = $request->input('matrix_puesto');
         $sel_departamento = $request->input('matrix_departamento');
+        $sel_tipo_pago = $request->input('matrix_tipo_pago');
 
         // Cargar listas únicas para los dropdowns
         $sucursalesList = DB::table('laborales_empleado')
@@ -97,6 +106,9 @@ class IncidenciaController extends Controller
         if ($request->filled('matrix_departamento')) {
             $matrixEmployeesQuery->where('puestos.Departamento', $sel_departamento);
         }
+        if ($request->filled('matrix_tipo_pago')) {
+            $matrixEmployeesQuery->where('laborales_empleado.Tipo_Pago', $sel_tipo_pago);
+        }
 
         $matrixEmployees = $matrixEmployeesQuery->select([
             'personales.N_Empleado',
@@ -129,7 +141,8 @@ class IncidenciaController extends Controller
             ];
         }
 
-        $incapacities = Incapacidad::whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$matrix_start_date, $matrix_end_date])
+        $incapacities = Incapacidad::where('Estatus', 'APROBADO')
+            ->whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$matrix_start_date, $matrix_end_date])
             ->get();
 
         $incapacitiesMap = [];
@@ -139,6 +152,13 @@ class IncidenciaController extends Controller
                 'end' => $incap->Fecha_Fin
             ];
         }
+
+        $horasExtrasMatrixMap = HoraExtra::where('Estatus', HoraExtra::ESTATUS_APROBADO)
+            ->whereBetween('Fecha', [$matrix_start_date, $matrix_end_date])
+            ->selectRaw('N_Empleado, SUM(Horas) as total_horas, SUM(Importe) as total_importe')
+            ->groupBy('N_Empleado')
+            ->get()
+            ->keyBy(fn ($r) => (int) $r->N_Empleado);
 
         // Generar lista de fechas del rango
         $mStart = Carbon::parse($matrix_start_date);
@@ -194,6 +214,7 @@ class IncidenciaController extends Controller
         $matrixGrid = [];
         foreach ($matrixEmployees as $emp) {
             $empId = (int) $emp->N_Empleado;
+            $heEmp = $horasExtrasMatrixMap->get($empId);
             $row = [
                 'n_empleado' => $emp->N_Empleado,
                 'nombre' => $emp->Nombre_Completo,
@@ -202,6 +223,8 @@ class IncidenciaController extends Controller
                 'horario' => $emp->Horario ?: '—',
                 'kpi' => $emp->KPI ?: 'NO',
                 'total_minutos_tarde' => 0,
+                'horas_extras' => round((float) ($heEmp->total_horas ?? 0), 2),
+                'importe_horas_extras' => round((float) ($heEmp->total_importe ?? 0), 2),
                 'days' => []
             ];
 
@@ -215,31 +238,8 @@ class IncidenciaController extends Controller
                 $carbonDate = Carbon::parse($dateStr);
                 $esDescanso = AsistenciaHelper::esDiaDescanso($empId, $carbonDate, $diasLaboralesMap);
 
-                // A. Buscar incidencia guardada
-                if (isset($incidentsMap[$empId][$dateStr])) {
-                    $incModel = $incidentsMap[$empId][$dateStr][0];
-                    $type = (string) $incModel->Tipo_Incidencia;
-                    if (!empty($incModel->Primera_Checada))
-                        $pChecada = $incModel->Primera_Checada;
-                    if (!empty($incModel->Ultima_Checada))
-                        $uChecada = $incModel->Ultima_Checada;
-                    $justificacion = $incModel->justificacion ?: '';
-                    $idIncidencia = $incModel->id;
-
-                    if ($type === 'Retardo' || $type === '1') {
-                        $code = 'R';
-                    } elseif ($type === 'Falta' || $type === '2') {
-                        $code = 'F';
-                    } elseif ($type === 'Asistencia' || $type === 'A tiempo' || $type === '4') {
-                        $code = 'A';
-                    } elseif ($type === 'Justificado' || $type === '3') {
-                        $code = 'J';
-                    } else {
-                        $code = 'J'; // Otro tipo justificado
-                    }
-                }
-                // B. Buscar vacaciones
-                elseif (isset($vacationsMap[$empId])) {
+                // A. Prioridad 1: Vacaciones aprobadas (prevalecen sobre una Falta automática previa)
+                if (isset($vacationsMap[$empId])) {
                     foreach ($vacationsMap[$empId] as $range) {
                         if ($dateStr >= $range['start'] && $dateStr <= $range['end']) {
                             $code = 'V';
@@ -248,12 +248,42 @@ class IncidenciaController extends Controller
                     }
                 }
 
-                // C. Buscar incapacidades
+                // B. Prioridad 2: Incapacidades aprobadas
                 if ($code === '' && isset($incapacitiesMap[$empId])) {
                     foreach ($incapacitiesMap[$empId] as $range) {
                         if ($dateStr >= $range['start'] && $dateStr <= $range['end']) {
                             $code = 'I';
                             break;
+                        }
+                    }
+                }
+
+                // C. Prioridad 3: Incidencia guardada en BD (también conserva marcas de checada si existieran)
+                if (isset($incidentsMap[$empId][$dateStr])) {
+                    $incModel = $incidentsMap[$empId][$dateStr][0];
+                    $type = (string) $incModel->Tipo_Incidencia;
+                    if (!empty($incModel->Primera_Checada)) {
+                        $pChecada = $incModel->Primera_Checada;
+                    }
+                    if (!empty($incModel->Ultima_Checada)) {
+                        $uChecada = $incModel->Ultima_Checada;
+                    }
+                    $justificacion = $incModel->justificacion ?: '';
+                    $idIncidencia = $incModel->id;
+
+                    if ($code === '') {
+                        if ($type === 'Retardo' || $type === '1') {
+                            $code = 'R';
+                        } elseif ($type === 'Falta' || $type === '2') {
+                            $code = 'F';
+                        } elseif ($type === 'Asistencia' || $type === 'A tiempo' || $type === '4') {
+                            $code = 'A';
+                        } elseif ($type === 'Justificado' || $type === '3' || $type === 'FJ') {
+                            $code = 'J';
+                        } elseif (in_array($type, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true)) {
+                            $code = $type;
+                        } else {
+                            $code = 'J'; // Otro tipo justificado
                         }
                     }
                 }
@@ -295,6 +325,7 @@ class IncidenciaController extends Controller
             'sel_sucursal',
             'sel_puesto',
             'sel_departamento',
+            'sel_tipo_pago',
             'sucursalesList',
             'puestosList',
             'departamentosList',
@@ -532,7 +563,8 @@ class IncidenciaController extends Controller
             ->map(fn($n) => HikCentralService::canonicalCode((string) $n))
             ->flip();
 
-        $incapacitiesSet = Incapacidad::whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
+        $incapacitiesSet = Incapacidad::where('Estatus', 'APROBADO')
+            ->whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
             ->pluck('N_Empleado')
             ->map(fn($n) => HikCentralService::canonicalCode((string) $n))
             ->flip();
@@ -811,7 +843,8 @@ class IncidenciaController extends Controller
             $vacationsMap[$canon][] = ['start' => $vac->Fecha_Inicial, 'end' => $vac->Fecha_Final];
         }
 
-        $incapacities = Incapacidad::whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$queryStart, $queryEnd])
+        $incapacities = Incapacidad::where('Estatus', 'APROBADO')
+            ->whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$queryStart, $queryEnd])
             ->get();
         $incapacitiesMap = [];
         foreach ($incapacities as $incap) {
@@ -1232,6 +1265,54 @@ class IncidenciaController extends Controller
     }
 
     /**
+     * Aplica directamente códigos especiales de RH/Prenómina (PCS, PSS, SUSP, FEST, INC INT)
+     * sin pasar por flujo de solicitud/autorización (protegido por can:actions.incidencias_editar).
+     */
+    public function aplicarIncidenciaDirecta(Request $request)
+    {
+        $validated = $request->validate([
+            'n_empleado'      => ['required', 'integer'],
+            'fecha'           => ['required', 'date'],
+            'tipo_incidencia' => ['required', 'string', 'in:PCS,PSS,SUSP,FEST,INC INT'],
+            'justificacion'   => ['nullable', 'string', 'max:1000'],
+        ], [
+            'tipo_incidencia.in' => 'El código seleccionado no es válido para aplicación directa.',
+        ]);
+
+        $nEmpleado = (int) $validated['n_empleado'];
+        $fecha     = $validated['fecha'];
+        $tipo      = $validated['tipo_incidencia'];
+        $justif    = trim((string) ($validated['justificacion'] ?? ''));
+
+        $incidencia = Incidencia::updateOrCreate(
+            [
+                'N_Empleado' => $nEmpleado,
+                'Fecha'      => $fecha,
+            ],
+            [
+                'Tipo_Incidencia'           => $tipo,
+                'Incidencia_Activa'         => 1,
+                'Justificacion_Eliminacion' => null,
+                'justificacion'             => $justif !== '' ? $justif : null,
+            ]
+        );
+
+        $user = auth()->user();
+        HistorialCambio::create([
+            'Usuario_ID' => $user?->ID,
+            'N_Empleado' => $nEmpleado,
+            'Cambio'     => "Código RH aplicado directo en incidencias ({$fecha}): {$tipo}" . ($justif !== '' ? " — {$justif}" : ''),
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
+        return response()->json([
+            'success'    => true,
+            'message'    => "Código {$tipo} aplicado correctamente.",
+            'incidencia' => $incidencia,
+        ]);
+    }
+
+    /**
      * Desactiva (soft-delete) una incidencia activa justificando su eliminación
      */
     public function desactivarIncidencia(Request $request, $id)
@@ -1289,7 +1370,8 @@ class IncidenciaController extends Controller
             ->whereRaw('? BETWEEN Fecha_Inicial AND Fecha_Final', [$fecha])
             ->pluck('N_Empleado')->flip();
 
-        $enIncapacidad = Incapacidad::whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
+        $enIncapacidad = Incapacidad::where('Estatus', 'APROBADO')
+            ->whereRaw('? BETWEEN Fecha_Inicio AND Fecha_Fin', [$fecha])
             ->pluck('N_Empleado')->flip();
 
         $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
@@ -1456,5 +1538,463 @@ class IncidenciaController extends Controller
             ->pluck('Departamento');
 
         return view('incidencias.reportes', compact('sucursalesList', 'puestosList', 'departamentosList'));
+    }
+
+    /**
+     * Genera y descarga el archivo nativo de Prenómina (.xlsx) con el formato institucional
+     * (Miércoles a Martes, nomenclatura, fórmulas de DÍAS / SÉPTIMO / TOTAL y columnas de Horas Extras).
+     */
+    public function exportarPrenomina(Request $request)
+    {
+        $hoyMx = now('America/Mexico_City');
+
+        // Por defecto: semana Miércoles → Martes actual
+        $defaultStart = $hoyMx->copy();
+        while ($defaultStart->dayOfWeekIso !== 3) { // 3 = Miércoles
+            $defaultStart->subDay();
+        }
+        $defaultEnd = $defaultStart->copy()->addDays(6);
+
+        $startDate = $request->input('start_date', $defaultStart->toDateString());
+        $endDate   = $request->input('end_date', $defaultEnd->toDateString());
+        $tipoPago  = trim((string) $request->input('tipo_pago', 'Semanal'));
+        $sucursal  = trim((string) $request->input('sucursal', ''));
+        $depto     = trim((string) $request->input('departamento', ''));
+
+        $startCarbon = Carbon::parse($startDate)->startOfDay();
+        $endCarbon   = Carbon::parse($endDate)->startOfDay();
+        if ($endCarbon->lt($startCarbon)) {
+            [$startCarbon, $endCarbon] = [$endCarbon, $startCarbon];
+        }
+        if ($startCarbon->diffInDays($endCarbon) > 15) {
+            $endCarbon = $startCarbon->copy()->addDays(15);
+        }
+
+        $startStr = $startCarbon->toDateString();
+        $endStr   = $endCarbon->toDateString();
+        $semana   = (int) ($request->input('semana') ?: $endCarbon->isoWeek());
+        $anio     = $endCarbon->year;
+
+        $dates = [];
+        for ($d = $startCarbon->copy(); $d->lte($endCarbon); $d->addDay()) {
+            $dates[] = $d->copy();
+        }
+        $numDays = count($dates);
+
+        // Consultar empleados activos filtrados por Tipo_Pago / Sucursal / Departamento (sin columna Gerente)
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
+
+        $empQuery = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
+            ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
+            ->leftJoin('usuarios as jefe', 'laborales_empleado.Jefe_Directo_ID', '=', 'jefe.ID')
+            ->where('laborales_empleado.Estatus', 'ACTIVO')
+            ->where('personales.N_Empleado', '>', 0);
+
+        if ($empleadosPermitidos !== null) {
+            $empQuery->whereIn('personales.N_Empleado', $empleadosPermitidos);
+        }
+        if ($tipoPago !== '' && strcasecmp($tipoPago, 'Todos') !== 0) {
+            $empQuery->where('laborales_empleado.Tipo_Pago', $tipoPago);
+        }
+        if ($sucursal !== '') {
+            $empQuery->where('laborales_empleado.Fisica', $sucursal);
+        }
+        if ($depto !== '') {
+            $empQuery->where('puestos.Departamento', $depto);
+        }
+
+        $empleados = $empQuery->select([
+            'personales.N_Empleado',
+            'personales.Nombre_Completo',
+            'laborales_empleado.Nomeclatura',
+            'laborales_empleado.Fisica',
+            'puestos.Nombre_Puesto',
+            'jefe.Nombre as Responsable_Nombre',
+        ])
+            ->orderBy('personales.Nombre_Completo')
+            ->get();
+
+        // Precargar incidencias, vacaciones aprobadas, incapacidades y días laborales
+        $incidentsMap = Incidencia::where('Incidencia_Activa', 1)
+            ->whereBetween('Fecha', [$startStr, $endStr])
+            ->get()
+            ->groupBy(['N_Empleado', 'Fecha']);
+
+        $vacations = Vacacion::where('Estatus', 'APROBADO')
+            ->whereRaw('NOT (Fecha_Final < ? OR Fecha_Inicial > ?)', [$startStr, $endStr])
+            ->get();
+        $vacationsMap = [];
+        foreach ($vacations as $vac) {
+            $vacationsMap[(int) $vac->N_Empleado][] = [
+                'start' => $vac->Fecha_Inicial,
+                'end'   => $vac->Fecha_Final,
+            ];
+        }
+
+        $incapacities = Incapacidad::where('Estatus', 'APROBADO')
+            ->whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$startStr, $endStr])->get();
+        $incapacitiesMap = [];
+        foreach ($incapacities as $incap) {
+            $incapacitiesMap[(int) $incap->N_Empleado][] = [
+                'start' => $incap->Fecha_Inicio,
+                'end'   => $incap->Fecha_Fin,
+                'desc'  => mb_strtolower((string) ($incap->Descripcion ?? ''), 'UTF-8'),
+            ];
+        }
+
+        $horasExtrasMap = HoraExtra::where('Estatus', HoraExtra::ESTATUS_APROBADO)
+            ->whereBetween('Fecha', [$startStr, $endStr])
+            ->get()
+            ->groupBy(fn ($h) => (int) $h->N_Empleado);
+
+        $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
+
+        // Mapeo de incapacidad a código de Prenómina
+        $mapIncapacidadCode = function (string $desc): string {
+            if (str_contains($desc, 'trayecto')) {
+                return 'RTRAY';
+            }
+            if (str_contains($desc, 'trabajo') || str_contains($desc, 'riesgo') || str_contains($desc, 'accidente')) {
+                return 'RTRAB';
+            }
+            if (str_contains($desc, 'interna')) {
+                return 'INC INT';
+            }
+
+            return 'ENFG';
+        };
+
+        $mesesEs = [
+            1 => 'ENERO', 2 => 'FEBRERO', 3 => 'MARZO', 4 => 'ABRIL',
+            5 => 'MAYO', 6 => 'JUNIO', 7 => 'JULIO', 8 => 'AGOSTO',
+            9 => 'SEPTIEMBRE', 10 => 'OCTUBRE', 11 => 'NOVIEMBRE', 12 => 'DICIEMBRE',
+        ];
+        $diasEs = [
+            1 => 'LUNES', 2 => 'MARTES', 3 => 'MIERCOLES',
+            4 => 'JUEVES', 5 => 'VIERNES', 6 => 'SABADO', 7 => 'DOMINGO',
+        ];
+
+        $rangoTexto = $startCarbon->month === $endCarbon->month
+            ? sprintf('%02d AL %02d %s %d', $startCarbon->day, $endCarbon->day, $mesesEs[$endCarbon->month], $anio)
+            : sprintf('%02d %s AL %02d %s %d', $startCarbon->day, $mesesEs[$startCarbon->month], $endCarbon->day, $mesesEs[$endCarbon->month], $anio);
+
+        // Construir Spreadsheet
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('PRENOMINA');
+
+        // Encabezado superior (Filas 1–11)
+        $sheet->mergeCells('A1:G1');
+        $sheet->setCellValue('A1', 'INCIDENCIAS PRENOMINA');
+        $sheet->getStyle('A1')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => '1E3A8A']],
+            'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+        ]);
+
+        $sheet->setCellValue('A5', 'TIPO DE PAGO:');
+        $sheet->setCellValue('B5', strtoupper($tipoPago ?: 'TODOS'));
+        $sheet->setCellValue('A6', 'INCIDENCIAS');
+        $sheet->setCellValue('A7', 'EJERCICIO ' . $anio);
+        $sheet->setCellValue('A9', 'SEMANA:');
+        $sheet->setCellValue('B9', $semana);
+        $sheet->mergeCells('C9:G9');
+        $sheet->setCellValue('C9', $rangoTexto);
+        $sheet->getStyle('A5:G9')->getFont()->setBold(true)->setSize(10);
+
+        // Nomenclatura de códigos (Cols. H–M)
+        $leyendaIzq = [
+            2 => ['FJ', 'FALTA JUSTIFICADA'],
+            3 => ['A', 'ASISTENCIA'],
+            4 => ['VAC', 'VACACIONES'],
+            5 => ['FI', 'FALTA INJUSTIFICADA'],
+            6 => ['PCS', 'PERMISO CON GOCE DE SUELDO'],
+            7 => ['PSS', 'PERMISO SIN GOCE DE SUELDO'],
+            8 => ['B', 'BAJA'],
+            9 => ['INC INT', 'INCAPACIDAD INTERNA'],
+            10 => ['SUSP', 'SUSPENSION'],
+            11 => ['FEST', 'FESTIVO'],
+        ];
+        foreach ($leyendaIzq as $rowNum => [$cod, $desc]) {
+            $sheet->setCellValue("H{$rowNum}", $cod);
+            $sheet->setCellValue("I{$rowNum}", $desc);
+            $sheet->getStyle("H{$rowNum}")->getFont()->setBold(true)->setSize(9);
+            $sheet->getStyle("I{$rowNum}")->getFont()->setSize(9);
+        }
+
+        $leyendaDer = [
+            2 => ['RTRAB', 'RIESGO DE TRABAJO'],
+            3 => ['RTRAY', 'RIESGO DE TRAYECTO'],
+            4 => ['ENFG', 'ENFERMEDAD GENERAL'],
+            5 => ['D', 'DESCANSO'],
+        ];
+        foreach ($leyendaDer as $rowNum => [$cod, $desc]) {
+            $sheet->setCellValue("L{$rowNum}", $cod);
+            $sheet->setCellValue("M{$rowNum}", $desc);
+            $sheet->getStyle("L{$rowNum}")->getFont()->setBold(true)->setSize(9);
+            $sheet->getStyle("M{$rowNum}")->getFont()->setSize(9);
+        }
+
+        // Notas (Col. P)
+        $sheet->setCellValue('P3', 'NOTAS:');
+        $sheet->setCellValue('P4', 'GENERADO DESDE SISTEMA DRRHH');
+        $sheet->setCellValue('P5', 'SOPORTAR CON MEMORANDUM O PAPELETAS VACACIONES, PCS, PSS E INCAPACIDADES');
+        $sheet->setCellValue('P6', 'HRS EXTRA Y COSTO CARGADOS AUTOMATICAMENTE DEL MODULO HORAS EXTRAS (IMPORTE CON FORMULA)');
+        $sheet->getStyle('P3')->getFont()->setBold(true)->setSize(9);
+        $sheet->getStyle('P4:P6')->getFont()->setSize(8)->getColor()->setRGB('475569');
+
+        // Índices de columnas (sin Gerente):
+        // 1=A Consecutivo, 2=B Num Emp, 3=C Nombre, 4=D Puesto, 5=E Razon Social, 6=F Sucursal, 7=G Responsable
+        // 8 .. (7 + numDays): Días de la semana
+        $firstDayColIdx = 8;
+        $lastDayColIdx  = $firstDayColIdx + $numDays - 1;
+        $colDiasIdx     = $lastDayColIdx + 1;
+        $colSeptimoIdx  = $lastDayColIdx + 2;
+        $colTotalIdx    = $lastDayColIdx + 3;
+        $colSpacerIdx   = $lastDayColIdx + 4;
+        $colHrsExtraIdx = $lastDayColIdx + 5;
+        $colCostoIdx    = $lastDayColIdx + 6;
+        $colImporteIdx  = $lastDayColIdx + 7;
+        $colComentIdx   = $lastDayColIdx + 8;
+
+        $firstDayCol = Coordinate::stringFromColumnIndex($firstDayColIdx);
+        $lastDayCol  = Coordinate::stringFromColumnIndex($lastDayColIdx);
+        $colDias     = Coordinate::stringFromColumnIndex($colDiasIdx);
+        $colSeptimo  = Coordinate::stringFromColumnIndex($colSeptimoIdx);
+        $colTotal    = Coordinate::stringFromColumnIndex($colTotalIdx);
+        $colHrsExtra = Coordinate::stringFromColumnIndex($colHrsExtraIdx);
+        $colCosto    = Coordinate::stringFromColumnIndex($colCostoIdx);
+        $colImporte  = Coordinate::stringFromColumnIndex($colImporteIdx);
+        $colComent   = Coordinate::stringFromColumnIndex($colComentIdx);
+
+        // Fila 12: números de día sobre cada columna de fecha
+        foreach ($dates as $i => $dCarbon) {
+            $colL = Coordinate::stringFromColumnIndex($firstDayColIdx + $i);
+            $sheet->setCellValue("{$colL}12", (int) $dCarbon->day);
+            $sheet->getStyle("{$colL}12")->applyFromArray([
+                'font' => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '1E3A8A']],
+                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+            ]);
+        }
+
+        // Fila 13: encabezados de tabla
+        $headersBase = [
+            1 => 'CONSECUTIVO',
+            2 => 'NUMERO EMPLEADO',
+            3 => 'NOMBRE DEL TRABAJADOR',
+            4 => 'PUESTO',
+            5 => 'RAZON SOCIAL',
+            6 => 'SUCURSAL',
+            7 => 'RESPONSABLE',
+        ];
+        foreach ($headersBase as $idx => $label) {
+            $colL = Coordinate::stringFromColumnIndex($idx);
+            $sheet->setCellValue("{$colL}13", $label);
+        }
+        foreach ($dates as $i => $dCarbon) {
+            $colL = Coordinate::stringFromColumnIndex($firstDayColIdx + $i);
+            $sheet->setCellValue("{$colL}13", $diasEs[$dCarbon->dayOfWeekIso]);
+        }
+        $sheet->setCellValue("{$colDias}13", 'DIAS');
+        $sheet->setCellValue("{$colSeptimo}13", 'SEPTIMO');
+        $sheet->setCellValue("{$colTotal}13", 'TOTAL');
+        $sheet->setCellValue("{$colHrsExtra}13", 'HRS EXTRA');
+        $sheet->setCellValue("{$colCosto}13", 'COSTO');
+        $sheet->setCellValue("{$colImporte}13", 'IMPORTE A PAGAR DE HORAS EXTRAS');
+        $sheet->setCellValue("{$colComent}13", 'COMENTARIOS');
+
+        $headerStyle = [
+            'font' => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1E3A8A']],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
+        ];
+        $sheet->getStyle("A13:{$colTotal}13")->applyFromArray($headerStyle);
+        $sheet->getStyle("{$colHrsExtra}13:{$colComent}13")->applyFromArray($headerStyle);
+        $sheet->getRowDimension(13)->setRowHeight(28);
+
+        // Colores por código de celda
+        $codeFillColors = [
+            'A'       => 'DCFCE7',
+            'VAC'     => 'DBEAFE',
+            'FJ'      => 'E0F2FE',
+            'PCS'     => 'E0F2FE',
+            'FEST'    => 'E0E7FF',
+            'FI'      => 'FEE2E2',
+            'PSS'     => 'FFEDD5',
+            'SUSP'    => 'FECACA',
+            'RTRAB'   => 'F3E8FF',
+            'RTRAY'   => 'F3E8FF',
+            'ENFG'    => 'F3E8FF',
+            'INC INT' => 'F3E8FF',
+            'D'       => 'F1F5F9',
+        ];
+
+        // Filas de datos (14+)
+        $rowNum = 14;
+        $consecutivo = 1;
+
+        foreach ($empleados as $emp) {
+            $empId = (int) $emp->N_Empleado;
+            $sheet->setCellValue("A{$rowNum}", $consecutivo++);
+            $sheet->setCellValue("B{$rowNum}", $empId);
+            $sheet->setCellValue("C{$rowNum}", $emp->Nombre_Completo);
+            $sheet->setCellValue("D{$rowNum}", $emp->Nombre_Puesto ?: '');
+            $sheet->setCellValue("E{$rowNum}", $emp->Nomeclatura ?: '');
+            $sheet->setCellValue("F{$rowNum}", $emp->Fisica ?: '');
+            $sheet->setCellValue("G{$rowNum}", $emp->Responsable_Nombre ?: '');
+
+            $comentariosSemana = [];
+
+            foreach ($dates as $i => $dCarbon) {
+                $dateStr = $dCarbon->toDateString();
+                $colL = Coordinate::stringFromColumnIndex($firstDayColIdx + $i);
+                $esDescanso = AsistenciaHelper::esDiaDescanso($empId, $dCarbon, $diasLaboralesMap);
+                $code = '';
+
+                // Prioridad 1: Vacaciones aprobadas
+                if (isset($vacationsMap[$empId])) {
+                    foreach ($vacationsMap[$empId] as $rng) {
+                        if ($dateStr >= $rng['start'] && $dateStr <= $rng['end']) {
+                            $code = 'VAC';
+                            break;
+                        }
+                    }
+                }
+
+                // Prioridad 2: Incapacidades aprobadas
+                if ($code === '' && isset($incapacitiesMap[$empId])) {
+                    foreach ($incapacitiesMap[$empId] as $rng) {
+                        if ($dateStr >= $rng['start'] && $dateStr <= $rng['end']) {
+                            $code = $mapIncapacidadCode($rng['desc']);
+                            break;
+                        }
+                    }
+                }
+
+                // Prioridad 3: Incidencias guardadas en BD
+                if (isset($incidentsMap[$empId][$dateStr])) {
+                    $incModel = $incidentsMap[$empId][$dateStr][0];
+                    $type = (string) $incModel->Tipo_Incidencia;
+
+                    if ($code === '') {
+                        if ($type === 'Asistencia' || $type === 'A tiempo' || $type === '4' || $type === 'Retardo' || $type === '1') {
+                            $code = 'A';
+                        } elseif ($type === 'Falta' || $type === '2') {
+                            $code = 'FI';
+                        } elseif ($type === 'Justificado' || $type === '3' || $type === 'FJ') {
+                            $code = 'FJ';
+                        } elseif (in_array($type, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true)) {
+                            $code = $type;
+                        } else {
+                            $code = 'FJ';
+                        }
+                    }
+                }
+
+                if ($code === '' && $esDescanso) {
+                    $code = 'D';
+                }
+
+                $sheet->setCellValue("{$colL}{$rowNum}", $code);
+                $sheet->getStyle("{$colL}{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                if (isset($codeFillColors[$code])) {
+                    $sheet->getStyle("{$colL}{$rowNum}")->getFill()
+                        ->setFillType(Fill::FILL_SOLID)
+                        ->getStartColor()->setRGB($codeFillColors[$code]);
+                }
+            }
+
+            // Fórmulas vivas de Prenómina: DIAS pagados, SEPTIMO proporcional y TOTAL
+            $dayRange = "{$firstDayCol}{$rowNum}:{$lastDayCol}{$rowNum}";
+            $sheet->setCellValue(
+                "{$colDias}{$rowNum}",
+                "=COUNTIF({$dayRange},\"A\")+COUNTIF({$dayRange},\"VAC\")+COUNTIF({$dayRange},\"FJ\")+COUNTIF({$dayRange},\"PCS\")+COUNTIF({$dayRange},\"FEST\")"
+            );
+            $sheet->setCellValue("{$colSeptimo}{$rowNum}", "=ROUND({$colDias}{$rowNum}/6,2)");
+            $sheet->setCellValue("{$colTotal}{$rowNum}", "={$colDias}{$rowNum}+{$colSeptimo}{$rowNum}");
+
+            // Horas extras aprobadas en la semana (con fórmula viva en IMPORTE)
+            $heList = $horasExtrasMap->get($empId);
+            if ($heList && $heList->isNotEmpty()) {
+                $totalHoras = round((float) $heList->sum('Horas'), 2);
+                $totalImporte = round((float) $heList->sum('Importe'), 2);
+                if ($totalHoras > 0) {
+                    $costoUnit = round($totalImporte / $totalHoras, 2);
+                    $sheet->setCellValue("{$colHrsExtra}{$rowNum}", $totalHoras);
+                    $sheet->setCellValue("{$colCosto}{$rowNum}", $costoUnit);
+                }
+                foreach ($heList as $heRow) {
+                    $fHe = $heRow->Fecha ? Carbon::parse($heRow->Fecha)->format('d/m/Y') : '';
+                    $hrsFmt = rtrim(rtrim(number_format((float) $heRow->Horas, 2, '.', ''), '0'), '.');
+                    $motivoHe = trim((string) ($heRow->Motivo ?: 'Sin motivo especificado'));
+                    $prefijoFecha = $fHe ? "[{$fHe}] " : '';
+                    $comentariosSemana[] = "• {$prefijoFecha}{$hrsFmt} hrs — {$motivoHe}";
+                }
+            }
+            $comentariosUnicos = array_values(array_unique($comentariosSemana));
+            $textoComentarios = implode("\n", $comentariosUnicos);
+            $sheet->setCellValue("{$colImporte}{$rowNum}", "=IF(AND(ISNUMBER({$colHrsExtra}{$rowNum}),ISNUMBER({$colCosto}{$rowNum})),{$colHrsExtra}{$rowNum}*{$colCosto}{$rowNum},\"\")");
+            $sheet->setCellValue("{$colComent}{$rowNum}", $textoComentarios);
+
+            $sheet->getStyle("A{$rowNum}:B{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("{$colDias}{$rowNum}:{$colTotal}{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("{$colHrsExtra}{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("{$colTotal}{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("{$colCosto}{$rowNum}:{$colImporte}{$rowNum}")->getNumberFormat()->setFormatCode('$#,##0.00');
+            $sheet->getStyle("{$colComent}{$rowNum}")->getAlignment()
+                ->setWrapText(true)
+                ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                ->setVertical(Alignment::VERTICAL_CENTER);
+
+            if (!empty($comentariosUnicos)) {
+                // Calcular altura estimada considerando saltos de línea y longitud (~46 chars por línea)
+                $lineasEstimadas = 0;
+                foreach ($comentariosUnicos as $linea) {
+                    $lineasEstimadas += max(1, (int) ceil(mb_strlen($linea, 'UTF-8') / 46));
+                }
+                $sheet->getRowDimension($rowNum)->setRowHeight(max(20, $lineasEstimadas * 15 + 6));
+            }
+
+            $rowNum++;
+        }
+
+        $lastDataRow = max(14, $rowNum - 1);
+        $borderStyle = [
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
+            'font' => ['size' => 9],
+        ];
+        $sheet->getStyle("A14:{$colTotal}{$lastDataRow}")->applyFromArray($borderStyle);
+        $sheet->getStyle("{$colHrsExtra}14:{$colComent}{$lastDataRow}")->applyFromArray($borderStyle);
+        $sheet->getStyle("A14:{$colComent}{$lastDataRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+
+        // Anchos de columna y congelar encabezados
+        $widths = [
+            'A' => 12, 'B' => 14, 'C' => 34, 'D' => 26, 'E' => 14, 'F' => 16, 'G' => 26,
+        ];
+        foreach ($widths as $col => $w) {
+            $sheet->getColumnDimension($col)->setWidth($w);
+        }
+        for ($c = $firstDayColIdx; $c <= $lastDayColIdx; $c++) {
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($c))->setWidth(11);
+        }
+        $sheet->getColumnDimension($colDias)->setWidth(8);
+        $sheet->getColumnDimension($colSeptimo)->setWidth(10);
+        $sheet->getColumnDimension($colTotal)->setWidth(9);
+        $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($colSpacerIdx))->setWidth(3);
+        $sheet->getColumnDimension($colHrsExtra)->setWidth(11);
+        $sheet->getColumnDimension($colCosto)->setWidth(10);
+        $sheet->getColumnDimension($colImporte)->setWidth(18);
+        $sheet->getColumnDimension($colComent)->setWidth(50);
+
+        $sheet->freezePane('D14');
+
+        $filename = "PRE_NOMINA_SEMANA_{$semana}_{$anio}.xlsx";
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 }
