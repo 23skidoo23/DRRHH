@@ -289,7 +289,10 @@
     .ayuda-organigrama { color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem; }
 
     /* Aviso de empleados activos sin jefe asignado */
-    .aviso-sin-jefe { border: 1px solid #d97706; color: #b45309; background-color: rgba(217, 119, 6, 0.06); border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1.5rem; font-weight: 600; font-size: 0.9rem; }
+    /* Encabezado: título a la izquierda y aviso a la derecha en la MISMA línea (no le quita alto al mapa) */
+    .org-encabezado { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+    /* Aviso chico tipo etiqueta; el texto completo sale en el title (al pasar el mouse) */
+    .aviso-sin-jefe { border: 1px solid #d97706; color: #b45309; background-color: rgba(217, 119, 6, 0.06); border-radius: 999px; padding: 0.2rem 0.75rem; font-weight: 600; font-size: 0.78rem; white-space: nowrap; cursor: help; }
     /* Nombre del jefe con su columna de gente abierta */
     .persona-link.jefe-abierto { font-weight: 700; text-decoration: underline; }
 </style>
@@ -304,19 +307,20 @@
     @endif
 
     <div class="section-card" style="padding-bottom: 0.5rem;">
-        <h2 style="font-size: 1.15rem; font-weight:600; margin-bottom:0.5rem;">Organigrama Corporativo</h2>
+        <div class="org-encabezado">
+            <h2 style="font-size: 1.15rem; font-weight:600;">Organigrama Corporativo</h2>
+            {{-- Los empleados sin jefe no pueden salir en el árbol (el JOIN los deja fuera): solo se cuentan --}}
+            @if($sinJefe > 0)
+                <span class="aviso-sin-jefe"
+                      title="{{ $sinJefe }} {{ $sinJefe === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen' }} jefe directo asignado. Se asigna en Empleados → Editar datos laborales.">
+                    ⚠ {{ $sinJefe }} sin jefe directo
+                </span>
+            @endif
+        </div>
         <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:2rem;">
             Estructura del Grupo Ascencio. Personas a cargo según el jefe directo de cada empleado (datos laborales):
             el Jefe en su departamento; Encargado, Gerente y demás en el subdepartamento del puesto de su gente. Solo empleados activos.
         </p>
-        {{-- Los empleados sin jefe no pueden salir en el árbol (el JOIN los deja fuera): solo se cuentan --}}
-        @if($sinJefe > 0)
-            <div class="aviso-sin-jefe">
-                ⚠ {{ $sinJefe }} {{ $sinJefe === 1 ? 'empleado activo no tiene' : 'empleados activos no tienen' }} jefe directo asignado.
-                Se asigna en Empleados → Editar datos laborales.
-            </div>
-        @endif
-
         <div class="tree-container" id="lienzoOrganigrama">
             {{-- Controles del mapa: dentro del marco pero fuera del árbol (no se mueven con él) --}}
             <div class="mapa-controles">
