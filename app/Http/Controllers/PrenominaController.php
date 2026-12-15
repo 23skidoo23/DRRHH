@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HistorialCambio;
 use App\Models\HoraExtra;
 use App\Models\Incapacidad;
 use App\Models\Incidencia;
+use App\Models\LaboralEmpleado;
 use App\Models\Personal;
 use App\Models\Prenomina;
 use App\Models\PrenominaAdjunto;
 use App\Models\PrenominaMensaje;
+use App\Models\SolicitudIncidencia;
 use App\Models\Vacacion;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
@@ -101,8 +104,7 @@ class PrenominaController extends Controller
     }
 
     /**
-     * Devuelve en vivo la tabla de Prenómina/Incidencias del periodo de esta prenómina
-     * (misma lógica que exportarPrenomina: Vacaciones, Incapacidades, Incidencias y Horas Extras aprobadas).
+     * Devuelve en vivo (o congelada si está CERRADA) la tabla de Prenómina/Incidencias del periodo.
      */
     public function incidenciasData(int $id): JsonResponse
     {
@@ -111,12 +113,107 @@ class PrenominaController extends Controller
             return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
         }
 
+        $pendientes = $this->calcularPendientes($prenomina);
+
+        if ($prenomina->Estatus === Prenomina::ESTATUS_CERRADA && is_array($prenomina->Snapshot_Json) && !empty($prenomina->Snapshot_Json['has_period'])) {
+            $snap = $prenomina->Snapshot_Json;
+            $snap['is_snapshot'] = true;
+            $snap['snapshot_fecha'] = $prenomina->Snapshot_Fecha ? $prenomina->Snapshot_Fecha->format('d/m/Y H:i') : '';
+            $snap['pendientes'] = $pendientes;
+
+            return response()->json($snap);
+        }
+
+        $payload = $this->buildIncidenciasPayload($prenomina);
+        $payload['is_snapshot'] = false;
+        $payload['snapshot_fecha'] = '';
+        $payload['pendientes'] = $pendientes;
+
+        return response()->json($payload);
+    }
+
+    /**
+     * Calcula los pendientes de aprobación (Incidencias, Vacaciones, Incapacidades, Horas Extras y Correcciones)
+     * dentro del periodo de la prenómina (semáforo de pre-validación).
+     */
+    private function calcularPendientes(Prenomina $prenomina): array
+    {
+        $correcciones = PrenominaMensaje::where('prenomina_id', $prenomina->id)
+            ->where('Tipo', PrenominaMensaje::TIPO_CORRECCION)
+            ->where('Resuelto', false)
+            ->count();
+
         if (empty($prenomina->Periodo_Inicio) || empty($prenomina->Periodo_Fin)) {
-            return response()->json([
+            return [
+                'incidencias'   => 0,
+                'vacaciones'    => 0,
+                'incapacidades' => 0,
+                'horas_extras'  => 0,
+                'correcciones'  => $correcciones,
+                'total'         => $correcciones,
+            ];
+        }
+
+        $startStr = Carbon::parse($prenomina->Periodo_Inicio)->toDateString();
+        $endStr   = Carbon::parse($prenomina->Periodo_Fin)->toDateString();
+        $tipoPago = trim((string) $prenomina->Tipo_Pago);
+
+        $empIds = null;
+        if (in_array($tipoPago, ['Semanal', 'Quincenal'], true)) {
+            $empIds = LaboralEmpleado::where('Estatus', 'ACTIVO')
+                ->where('Tipo_Pago', $tipoPago)
+                ->pluck('N_Empleado')
+                ->map(fn ($n) => (int) $n)
+                ->all();
+        }
+
+        $scopeEmp = function ($q) use ($empIds) {
+            if ($empIds !== null) {
+                $q->whereIn('N_Empleado', empty($empIds) ? [-1] : $empIds);
+            }
+        };
+
+        $incPend = SolicitudIncidencia::where('Estatus', SolicitudIncidencia::ESTATUS_PENDIENTE)
+            ->whereBetween('Fecha', [$startStr, $endStr])
+            ->tap($scopeEmp)
+            ->count();
+
+        $vacPend = Vacacion::where('Estatus', 'PENDIENTE')
+            ->whereRaw('NOT (Fecha_Final < ? OR Fecha_Inicial > ?)', [$startStr, $endStr])
+            ->tap($scopeEmp)
+            ->count();
+
+        $incapPend = Incapacidad::where('Estatus', Incapacidad::ESTATUS_PENDIENTE)
+            ->whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$startStr, $endStr])
+            ->tap($scopeEmp)
+            ->count();
+
+        $hePend = HoraExtra::where('Estatus', HoraExtra::ESTATUS_PENDIENTE)
+            ->whereBetween('Fecha', [$startStr, $endStr])
+            ->tap($scopeEmp)
+            ->count();
+
+        return [
+            'incidencias'   => $incPend,
+            'vacaciones'    => $vacPend,
+            'incapacidades' => $incapPend,
+            'horas_extras'  => $hePend,
+            'correcciones'  => $correcciones,
+            'total'         => $incPend + $vacPend + $incapPend + $hePend + $correcciones,
+        ];
+    }
+
+    /**
+     * Construye el payload completo de la tabla de Prenómina/Incidencias (usado tanto en vivo como al congelar snapshot).
+     */
+    private function buildIncidenciasPayload(Prenomina $prenomina): array
+    {
+        if (empty($prenomina->Periodo_Inicio) || empty($prenomina->Periodo_Fin)) {
+            return [
                 'success'    => true,
                 'has_period' => false,
                 'message'    => 'Define el Periodo Inicio y Periodo Fin (en Editar) para cargar automáticamente las incidencias y horas extras.',
-            ]);
+            ];
         }
 
         $startCarbon = Carbon::parse($prenomina->Periodo_Inicio)->startOfDay();
@@ -342,7 +439,7 @@ class PrenominaController extends Controller
         $sucursales = array_keys($sucursalesSet);
         sort($sucursales);
 
-        return response()->json([
+        return [
             'success'      => true,
             'has_period'   => true,
             'periodo'      => [
@@ -364,7 +461,7 @@ class PrenominaController extends Controller
                 'importe_he'    => round($totImporteHe, 2),
             ],
             'rows'         => $rows,
-        ]);
+        ];
     }
 
     /**
@@ -506,14 +603,29 @@ class PrenominaController extends Controller
         }
         if (array_key_exists('estatus', $validated)) {
             $updates['Estatus'] = $validated['estatus'];
-            if ($validated['estatus'] === Prenomina::ESTATUS_CERRADA) {
+            if ($validated['estatus'] === Prenomina::ESTATUS_CERRADA && $estatusAnterior !== Prenomina::ESTATUS_CERRADA) {
+                $pendientes = $this->calcularPendientes($prenomina);
+                if ($pendientes['total'] > 0 && !$request->boolean('forzar_cierre')) {
+                    return response()->json([
+                        'success'        => false,
+                        'requires_force' => true,
+                        'pendientes'     => $pendientes,
+                        'error'          => "Aún hay {$pendientes['total']} pendiente(s) sin resolver en este periodo. ¿Deseas cerrar la prenómina de todas formas?",
+                    ], 422);
+                }
+
+                $ahoraMx = now('America/Mexico_City');
                 $updates['Cerrado_Por'] = $user?->ID;
                 $updates['Cerrado_Nombre'] = $nombreUsuario;
-                $updates['Cerrado_Fecha'] = now('America/Mexico_City');
-            } elseif ($estatusAnterior === Prenomina::ESTATUS_CERRADA) {
+                $updates['Cerrado_Fecha'] = $ahoraMx;
+                $updates['Snapshot_Json'] = $this->buildIncidenciasPayload($prenomina);
+                $updates['Snapshot_Fecha'] = $ahoraMx;
+            } elseif ($estatusAnterior === Prenomina::ESTATUS_CERRADA && $validated['estatus'] !== Prenomina::ESTATUS_CERRADA) {
                 $updates['Cerrado_Por'] = null;
                 $updates['Cerrado_Nombre'] = null;
                 $updates['Cerrado_Fecha'] = null;
+                $updates['Snapshot_Json'] = null;
+                $updates['Snapshot_Fecha'] = null;
             }
         }
 
@@ -521,10 +633,13 @@ class PrenominaController extends Controller
 
         if (isset($updates['Estatus']) && $updates['Estatus'] !== $estatusAnterior) {
             $labelNuevo = Prenomina::ESTATUS_LABELS[$updates['Estatus']] ?? $updates['Estatus'];
+            $extraMsg = $updates['Estatus'] === Prenomina::ESTATUS_CERRADA
+                ? ' (Se guardó foto congelada de los datos del periodo).'
+                : '';
             PrenominaMensaje::create([
                 'prenomina_id'   => $prenomina->id,
                 'Tipo'           => PrenominaMensaje::TIPO_SISTEMA,
-                'Mensaje'        => "Estatus actualizado a: {$labelNuevo}.",
+                'Mensaje'        => "Estatus actualizado a: {$labelNuevo}.{$extraMsg}",
                 'Usuario_ID'     => $user?->ID,
                 'Usuario_Nombre' => $nombreUsuario,
                 'Usuario_Rol'    => $user?->Rol ?: '',
@@ -882,6 +997,268 @@ class PrenominaController extends Controller
     }
 
     /**
+     * Paso 1 del VoBo bilateral: RH confirma que incidencias están completas y libera la prenómina a Nóminas.
+     */
+    public function voboRh(Request $request, int $id): JsonResponse
+    {
+        $prenomina = Prenomina::find($id);
+        if (!$prenomina) {
+            return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
+        }
+
+        $user = auth()->user();
+        $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'RH');
+        $ahoraMx = now('America/Mexico_City');
+
+        $updates = [
+            'VoBo_RH_Por'    => $user?->ID,
+            'VoBo_RH_Nombre' => $nombreUsuario,
+            'VoBo_RH_Fecha'  => $ahoraMx,
+        ];
+        if ($prenomina->Estatus === Prenomina::ESTATUS_PROGRAMADA) {
+            $updates['Estatus'] = Prenomina::ESTATUS_EN_PROCESO;
+        }
+        $prenomina->update($updates);
+
+        PrenominaMensaje::create([
+            'prenomina_id'   => $prenomina->id,
+            'Tipo'           => PrenominaMensaje::TIPO_SISTEMA,
+            'Mensaje'        => 'Otorgó VoBo de RH: Incidencias completas — Lista para Nóminas.',
+            'Usuario_ID'     => $user?->ID,
+            'Usuario_Nombre' => $nombreUsuario,
+            'Usuario_Rol'    => $user?->Rol ?: '',
+        ]);
+
+        $prenomina->load(['adjuntos', 'mensajes']);
+
+        return response()->json([
+            'success'   => true,
+            'message'   => 'VoBo de RH registrado. Nóminas ya puede validar y capturar esta prenómina.',
+            'prenomina' => $this->serializeDetail($prenomina),
+        ]);
+    }
+
+    /**
+     * Paso 2 del VoBo bilateral: Nóminas valida y marca automáticamente como "En Nómina"
+     * las vacaciones, incapacidades y horas extras aprobadas del periodo.
+     */
+    public function voboNomina(Request $request, int $id): JsonResponse
+    {
+        $prenomina = Prenomina::find($id);
+        if (!$prenomina) {
+            return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
+        }
+
+        $user = auth()->user();
+        $puedeNomina = $user && in_array($user->Rol, ['Admin', 'Nominas', 'RH'], true);
+        if (!$puedeNomina) {
+            return response()->json(['success' => false, 'error' => 'Solo Nóminas, RH o Admin pueden confirmar el VoBo de Nóminas.'], 403);
+        }
+
+        if ($prenomina->VoBo_RH_Fecha === null) {
+            return response()->json(['success' => false, 'error' => 'Primero se requiere el VoBo de RH ("Lista para Nóminas").'], 422);
+        }
+
+        $nombreUsuario = $user->Nombre ?: ($user->Username ?: 'Nóminas');
+        $ahoraMx = now('America/Mexico_City');
+
+        $prenomina->update([
+            'VoBo_Nomina_Por'    => $user->ID,
+            'VoBo_Nomina_Nombre' => $nombreUsuario,
+            'VoBo_Nomina_Fecha'  => $ahoraMx,
+        ]);
+
+        $marcadosVac = 0;
+        $marcadosInc = 0;
+        $marcadosHe = 0;
+
+        if (!empty($prenomina->Periodo_Inicio) && !empty($prenomina->Periodo_Fin)) {
+            $startStr = Carbon::parse($prenomina->Periodo_Inicio)->toDateString();
+            $endStr   = Carbon::parse($prenomina->Periodo_Fin)->toDateString();
+            $tipoPago = trim((string) $prenomina->Tipo_Pago);
+
+            $empIds = null;
+            if (in_array($tipoPago, ['Semanal', 'Quincenal'], true)) {
+                $empIds = LaboralEmpleado::where('Estatus', 'ACTIVO')
+                    ->where('Tipo_Pago', $tipoPago)
+                    ->pluck('N_Empleado')
+                    ->map(fn ($n) => (int) $n)
+                    ->all();
+            }
+
+            $nominaPayload = [
+                'Subido_Nomina' => 1,
+                'Nomina_Por'    => $user->ID,
+                'Nomina_Nombre' => $nombreUsuario,
+                'Nomina_Fecha'  => $ahoraMx,
+            ];
+
+            $vacQ = Vacacion::where('Estatus', 'APROBADO')
+                ->where(fn ($q) => $q->whereNull('Subido_Nomina')->orWhere('Subido_Nomina', 0))
+                ->whereRaw('NOT (Fecha_Final < ? OR Fecha_Inicial > ?)', [$startStr, $endStr]);
+            if ($empIds !== null) {
+                $vacQ->whereIn('N_Empleado', empty($empIds) ? [-1] : $empIds);
+            }
+            $marcadosVac = $vacQ->update($nominaPayload);
+
+            $incQ = Incapacidad::where('Estatus', Incapacidad::ESTATUS_APROBADO)
+                ->where(fn ($q) => $q->whereNull('Subido_Nomina')->orWhere('Subido_Nomina', 0))
+                ->whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$startStr, $endStr]);
+            if ($empIds !== null) {
+                $incQ->whereIn('N_Empleado', empty($empIds) ? [-1] : $empIds);
+            }
+            $marcadosInc = $incQ->update($nominaPayload);
+
+            $heQ = HoraExtra::where('Estatus', HoraExtra::ESTATUS_APROBADO)
+                ->where(fn ($q) => $q->whereNull('Subido_Nomina')->orWhere('Subido_Nomina', 0))
+                ->whereBetween('Fecha', [$startStr, $endStr]);
+            if ($empIds !== null) {
+                $heQ->whereIn('N_Empleado', empty($empIds) ? [-1] : $empIds);
+            }
+            $marcadosHe = $heQ->update($nominaPayload);
+        }
+
+        $resumenMarcados = ($marcadosVac + $marcadosInc + $marcadosHe) > 0
+            ? " Se marcaron En Nómina: {$marcadosVac} vacación(es), {$marcadosInc} incapacidad(es) y {$marcadosHe} registro(s) de horas extras."
+            : '';
+
+        PrenominaMensaje::create([
+            'prenomina_id'   => $prenomina->id,
+            'Tipo'           => PrenominaMensaje::TIPO_SISTEMA,
+            'Mensaje'        => "Otorgó VoBo de Nóminas: Validada y capturada en sistema de nóminas.{$resumenMarcados}",
+            'Usuario_ID'     => $user->ID,
+            'Usuario_Nombre' => $nombreUsuario,
+            'Usuario_Rol'    => $user->Rol ?: '',
+        ]);
+
+        $prenomina->load(['adjuntos', 'mensajes']);
+
+        return response()->json([
+            'success'   => true,
+            'message'   => "VoBo de Nóminas registrado.{$resumenMarcados}",
+            'prenomina' => $this->serializeDetail($prenomina),
+        ]);
+    }
+
+    /**
+     * Actualiza un punto del checklist de control de la prenómina.
+     */
+    public function actualizarChecklist(Request $request, int $id): JsonResponse
+    {
+        $prenomina = Prenomina::find($id);
+        if (!$prenomina) {
+            return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
+        }
+
+        $validated = $request->validate([
+            'key'     => ['required', 'string', 'max:50'],
+            'checked' => ['required', 'boolean'],
+        ]);
+
+        $user = auth()->user();
+        $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'Usuario');
+        $ahoraFmt = now('America/Mexico_City')->format('d/m H:i');
+
+        $lista = $prenomina->checklistNormalizado();
+        $encontrado = false;
+        foreach ($lista as &$item) {
+            if ($item['key'] === $validated['key']) {
+                $item['checked'] = (bool) $validated['checked'];
+                $item['usuario'] = $item['checked'] ? $nombreUsuario : '';
+                $item['fecha']   = $item['checked'] ? $ahoraFmt : '';
+                $encontrado = true;
+                break;
+            }
+        }
+        unset($item);
+
+        if (!$encontrado) {
+            return response()->json(['success' => false, 'error' => 'Elemento de checklist no válido.'], 422);
+        }
+
+        $prenomina->update(['Checklist' => $lista]);
+
+        return response()->json([
+            'success'   => true,
+            'checklist' => $lista,
+        ]);
+    }
+
+    /**
+     * Edición rápida de una celda de incidencia directamente desde la tabla en vivo de la Prenómina (solo RH/Admin).
+     */
+    public function actualizarCelda(Request $request, int $id): JsonResponse
+    {
+        $prenomina = Prenomina::find($id);
+        if (!$prenomina) {
+            return response()->json(['success' => false, 'error' => 'Prenómina no encontrada.'], 404);
+        }
+
+        if ($prenomina->Estatus === Prenomina::ESTATUS_CERRADA) {
+            return response()->json(['success' => false, 'error' => 'La prenómina está cerrada; reábrela para modificar incidencias.'], 422);
+        }
+
+        $validated = $request->validate([
+            'n_empleado'    => ['required', 'integer'],
+            'fecha'         => ['required', 'date'],
+            'tipo'          => ['required', 'string', Rule::in(['Asistencia', 'Falta', 'Justificado', 'PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'])],
+            'justificacion' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $nEmp = (int) $validated['n_empleado'];
+        $fecha = $validated['fecha'];
+        $tipo = $validated['tipo'];
+        $justif = trim((string) ($validated['justificacion'] ?? ''));
+
+        $existing = Incidencia::where('N_Empleado', $nEmp)->where('Fecha', $fecha)->first();
+        if ($existing) {
+            $existing->update([
+                'Tipo_Incidencia'           => $tipo,
+                'Incidencia_Activa'         => 1,
+                'justificacion'             => $justif !== '' ? $justif : $existing->justificacion,
+                'Justificacion_Eliminacion' => null,
+            ]);
+        } else {
+            Incidencia::create([
+                'N_Empleado'        => $nEmp,
+                'Fecha'             => $fecha,
+                'Tipo_Incidencia'   => $tipo,
+                'Incidencia_Activa' => 1,
+                'justificacion'     => $justif !== '' ? $justif : null,
+            ]);
+        }
+
+        $user = auth()->user();
+        $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'RH');
+        $ahoraMx = now('America/Mexico_City');
+        $fechaFmt = Carbon::parse($fecha)->format('d/m/Y');
+
+        HistorialCambio::create([
+            'Usuario_ID' => $user?->ID,
+            'N_Empleado' => $nEmp,
+            'Cambio'     => "Incidencia actualizada desde Prenómina #{$prenomina->id} ({$fechaFmt}): {$tipo}" . ($justif ? " — {$justif}" : ''),
+            'Fecha_Hora' => $ahoraMx,
+        ]);
+
+        PrenominaMensaje::create([
+            'prenomina_id'   => $prenomina->id,
+            'Tipo'           => PrenominaMensaje::TIPO_SISTEMA,
+            'Mensaje'        => "Ajustó incidencia de #{$nEmp} ({$fechaFmt}) a {$tipo}" . ($justif ? " — {$justif}" : ''),
+            'Usuario_ID'     => $user?->ID,
+            'Usuario_Nombre' => $nombreUsuario,
+            'Usuario_Rol'    => $user?->Rol ?: '',
+        ]);
+
+        $prenomina->load(['adjuntos', 'mensajes']);
+
+        return response()->json([
+            'success'   => true,
+            'message'   => "Incidencia del {$fechaFmt} actualizada a {$tipo}.",
+            'prenomina' => $this->serializeDetail($prenomina),
+        ]);
+    }
+
+    /**
      * Serializa el resumen para tarjetas del calendario.
      */
     private function serializeSummary(Prenomina $p): array
@@ -931,8 +1308,15 @@ class PrenominaController extends Controller
             'estatus_label'           => Prenomina::ESTATUS_LABELS[$p->Estatus] ?? $p->Estatus,
             'descripcion'             => $p->Descripcion ?: '',
             'creado_nombre'           => $p->Creado_Nombre ?: 'RH',
+            'vobo_rh_nombre'          => $p->VoBo_RH_Nombre ?: '',
+            'vobo_rh_fecha'           => $p->VoBo_RH_Fecha ? $p->VoBo_RH_Fecha->format('d/m/Y H:i') : '',
+            'vobo_nomina_nombre'      => $p->VoBo_Nomina_Nombre ?: '',
+            'vobo_nomina_fecha'       => $p->VoBo_Nomina_Fecha ? $p->VoBo_Nomina_Fecha->format('d/m/Y H:i') : '',
             'cerrado_nombre'          => $p->Cerrado_Nombre ?: '',
             'cerrado_fecha'           => $p->Cerrado_Fecha ? $p->Cerrado_Fecha->format('d/m/Y H:i') : '',
+            'is_snapshot'             => $p->Estatus === Prenomina::ESTATUS_CERRADA && is_array($p->Snapshot_Json),
+            'snapshot_fecha'          => $p->Snapshot_Fecha ? $p->Snapshot_Fecha->format('d/m/Y H:i') : '',
+            'checklist'               => $p->checklistNormalizado(),
             'correcciones_pendientes' => $correccionesPendientes,
             'adjuntos'                => $p->adjuntos->map(function (PrenominaAdjunto $a) use ($p, $puedeGestionar, $userId) {
                 $ext = strtolower(pathinfo($a->Nombre_Original, PATHINFO_EXTENSION));

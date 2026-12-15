@@ -81,12 +81,60 @@
                 <strong id="pnd-cerrado-por">{{ $prenominaData['cerrado_nombre'] }} {{ $prenominaData['cerrado_fecha'] ? '· ' . $prenominaData['cerrado_fecha'] : '' }}</strong>
             </div>
         </div>
+
+        <!-- VoBo Bilateral: RH -> Nóminas -->
+        <div class="pnd-vobo-bar">
+            <div class="pnd-vobo-step" id="pnd-vobo-rh-box">
+                <div class="pnd-vobo-dot" id="pnd-vobo-rh-dot">1</div>
+                <div class="pnd-vobo-info">
+                    <span class="pnd-vobo-title">VoBo Recursos Humanos</span>
+                    <span class="pnd-vobo-sub" id="pnd-vobo-rh-sub">Pendiente de liberar a Nóminas</span>
+                </div>
+                @can('actions.prenomina_gestionar')
+                    <button type="button" class="btn-vobo-rh hidden" id="btn-vobo-rh" onclick="grantVoboRh(this)">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        Lista para Nóminas
+                    </button>
+                @endcan
+            </div>
+
+            <div class="pnd-vobo-arrow">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+            </div>
+
+            <div class="pnd-vobo-step" id="pnd-vobo-nom-box">
+                <div class="pnd-vobo-dot" id="pnd-vobo-nom-dot">2</div>
+                <div class="pnd-vobo-info">
+                    <span class="pnd-vobo-title">VoBo Nóminas</span>
+                    <span class="pnd-vobo-sub" id="pnd-vobo-nom-sub">En espera de VoBo de RH</span>
+                </div>
+                @if(in_array(auth()->user()->Rol, ['Admin', 'Nominas', 'RH'], true))
+                    <button type="button" class="btn-vobo-nom hidden" id="btn-vobo-nom" onclick="grantVoboNomina(this)">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        Validar y Marcar En Nómina
+                    </button>
+                @endif
+            </div>
+        </div>
     </div>
 
-    <!-- Layout Principal: Documentos Adjuntos | Conversación y Correcciones -->
+    <!-- Layout Principal: Documentos + Checklist | Conversación y Correcciones -->
     <div class="pnd-main-grid">
-        <!-- Columna Izquierda: Documentos Adjuntos -->
-        <div class="pnd-card pnd-docs-card">
+        <!-- Columna Izquierda: Checklist + Documentos Adjuntos -->
+        <div style="display: flex; flex-direction: column; gap: 1rem; min-width: 0;">
+            <!-- Checklist de control -->
+            <div class="pnd-card">
+                <div class="pnd-card-header" style="padding: 0.7rem 1.05rem;">
+                    <h3>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+                        Checklist de Control <span id="pnd-chk-progress" class="pn-mini-pill">0/5</span>
+                    </h3>
+                </div>
+                <div id="pnd-checklist-wrap" class="pnd-checklist-wrap"></div>
+            </div>
+
+            <!-- Documentos Adjuntos -->
+            <div class="pnd-card pnd-docs-card">
             <div class="pnd-card-header">
                 <h3>
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
@@ -104,6 +152,7 @@
             <div id="pnd-docs-list" class="pnd-docs-list">
                 <div class="pn-empty-mini">Sin documentos adjuntos todavía.</div>
             </div>
+        </div>
         </div>
 
         <!-- Columna Derecha: Conversación y Notificaciones de Corrección -->
@@ -169,6 +218,10 @@
             </div>
         </div>
 
+        <!-- Semáforo de Pre-validación (Pendientes) y Foto Congelada -->
+        <div id="pnd-snapshot-bar" class="pnd-snapshot-bar hidden"></div>
+        <div id="pnd-pendientes-bar" class="pnd-pendientes-bar hidden"></div>
+
         <!-- Resumen rápido -->
         <div id="pnd-inc-summary" class="pnd-inc-summary hidden">
             <span class="pnd-sum-chip">
@@ -228,6 +281,46 @@
         </div>
     </div>
 </div>
+
+<!-- MODAL: AJUSTE RÁPIDO DE CELDA DESDE PRENÓMINA (RH/ADMIN) -->
+@can('actions.incidencias_editar')
+<div id="cellEditModal" class="modal-overlay hidden" onclick="if (event.target === this) closeCellEditModal()">
+    <div class="modal-content card animate-fade-in" style="max-width: 440px;">
+        <div class="modal-header">
+            <div>
+                <h4 style="margin: 0; font-size: 1rem;">Ajustar Incidencia del Día</h4>
+                <div id="ce-subtitle" style="font-size: 0.76rem; color: var(--text-muted); margin-top: 2px;">—</div>
+            </div>
+            <button type="button" class="btn-close-modal" onclick="closeCellEditModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="ce-emp">
+            <input type="hidden" id="ce-fecha">
+            <div class="form-group-modal">
+                <label for="ce-tipo">Código / Tipo de Incidencia:</label>
+                <select id="ce-tipo" class="form-control-modal">
+                    <option value="Asistencia">A — Asistencia</option>
+                    <option value="Justificado">FJ — Falta Justificada</option>
+                    <option value="Falta">FI — Falta Injustificada</option>
+                    <option value="PCS">PCS — Permiso con goce de sueldo</option>
+                    <option value="PSS">PSS — Permiso sin goce de sueldo</option>
+                    <option value="SUSP">SUSP — Suspensión</option>
+                    <option value="FEST">FEST — Festivo</option>
+                    <option value="INC INT">INC INT — Incapacidad Interna</option>
+                </select>
+            </div>
+            <div class="form-group-modal">
+                <label for="ce-justif">Nota / Justificación (opcional):</label>
+                <textarea id="ce-justif" rows="2" class="form-control-modal" placeholder="Ej. Se recibió comprobante médico / autorización de gerencia..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" onclick="closeCellEditModal()">Cancelar</button>
+            <button type="button" class="btn-primary-action" onclick="submitCellEdit(this)">Guardar Ajuste</button>
+        </div>
+    </div>
+</div>
+@endcan
 
 <!-- MODAL: VISTA PREVIA DE DOCUMENTO ADJUNTO -->
 <div id="docPreviewModal" class="modal-overlay hidden" onclick="if (event.target === this) closeDocPreviewModal()">
@@ -365,10 +458,72 @@
     .pnd-card-header h3 { font-size: 0.92rem; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 0.45rem; }
 
     /* Adjuntos */
-    .pnd-docs-card { min-height: 400px; max-height: 460px; }
+    .pnd-docs-card { min-height: 220px; max-height: 270px; }
     .pnd-docs-list {
         padding: 0.85rem 1rem; display: flex; flex-direction: column; gap: 0.55rem; flex: 1; overflow-y: auto;
     }
+
+    /* VoBo Bilateral */
+    .pnd-vobo-bar {
+        display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;
+        padding-top: 0.9rem; border-top: 1px solid var(--border-color);
+    }
+    .pnd-vobo-step {
+        flex: 1; min-width: 240px; display: flex; align-items: center; gap: 0.7rem;
+        background: var(--bg-page); border: 1.5px solid var(--border-color); border-radius: 12px;
+        padding: 0.65rem 0.9rem;
+    }
+    .pnd-vobo-step.is-done { background: rgba(16, 185, 129, 0.06); border-color: rgba(16, 185, 129, 0.35); }
+    .pnd-vobo-dot {
+        width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 0.75rem; font-weight: 800; background: var(--bg-card); border: 2px solid #cbd5e1; color: var(--text-muted);
+    }
+    .pnd-vobo-step.is-done .pnd-vobo-dot { background: #10b981; border-color: #10b981; color: #ffffff; }
+    .pnd-vobo-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    .pnd-vobo-title { font-size: 0.78rem; font-weight: 700; color: var(--text-main); }
+    .pnd-vobo-sub { font-size: 0.7rem; color: var(--text-muted); }
+    .pnd-vobo-arrow { color: var(--text-muted); flex-shrink: 0; }
+    .btn-vobo-rh, .btn-vobo-nom {
+        display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.36rem 0.75rem;
+        border-radius: 9999px; font-size: 0.73rem; font-weight: 700; border: none; cursor: pointer; white-space: nowrap;
+    }
+    .btn-vobo-rh { background: #2563eb; color: #ffffff; }
+    .btn-vobo-rh:hover { background: #1d4ed8; }
+    .btn-vobo-nom { background: #10b981; color: #ffffff; }
+    .btn-vobo-nom:hover { background: #059669; }
+
+    /* Checklist */
+    .pnd-checklist-wrap { padding: 0.6rem 1rem; display: flex; flex-direction: column; gap: 0.42rem; }
+    .pnd-chk-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+        padding: 0.36rem 0.55rem; border-radius: 8px; background: var(--bg-page);
+        font-size: 0.78rem; cursor: pointer; user-select: none;
+    }
+    .pnd-chk-row.is-checked { background: rgba(16, 185, 129, 0.07); }
+    .pnd-chk-row.is-checked .pnd-chk-label { text-decoration: line-through; color: var(--text-muted); }
+    .pnd-chk-left { display: flex; align-items: center; gap: 0.5rem; }
+    .pnd-chk-meta { font-size: 0.66rem; color: var(--text-muted); white-space: nowrap; }
+
+    /* Semáforo de pendientes y Snapshot */
+    .pnd-snapshot-bar {
+        padding: 0.6rem 1.15rem; background: rgba(37, 99, 235, 0.07); border-bottom: 1px solid rgba(37, 99, 235, 0.2);
+        color: #1e40af; font-size: 0.78rem; font-weight: 600; display: flex; align-items: center; gap: 0.45rem;
+    }
+    .pnd-pendientes-bar {
+        padding: 0.6rem 1.15rem; border-bottom: 1px solid var(--border-color);
+        display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; font-size: 0.76rem;
+    }
+    .pnd-pendientes-bar.is-ok { background: rgba(16, 185, 129, 0.07); color: #047857; font-weight: 700; }
+    .pnd-pendientes-bar.has-warn { background: rgba(245, 158, 11, 0.09); color: #92400e; }
+    .pnd-pend-chip {
+        display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.6rem; border-radius: 9999px;
+        font-size: 0.72rem; font-weight: 700; text-decoration: none;
+        background: var(--bg-card); border: 1px solid rgba(217, 119, 6, 0.35); color: #b45309;
+    }
+    .pnd-pend-chip:hover { background: #d97706; color: #ffffff; }
+    .pnd-cell-editable { cursor: pointer; transition: background-color 0.12s ease; }
+    .pnd-cell-editable:hover { background-color: rgba(37, 99, 235, 0.1) !important; }
     .pn-doc-card {
         background: var(--bg-page); border: 1.5px solid var(--border-color); border-radius: 10px;
         padding: 0.6rem 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
@@ -422,7 +577,7 @@
     .pnd-excel-table tr:first-child td { font-weight: 700; background: var(--bg-page); }
 
     /* Chat */
-    .pnd-chat-card { min-height: 400px; max-height: 460px; }
+    .pnd-chat-card { min-height: 490px; max-height: 550px; }
     .pnd-chat-feed {
         flex: 1; overflow-y: auto; padding: 1rem 1.15rem; display: flex; flex-direction: column; gap: 0.75rem;
     }
@@ -578,7 +733,7 @@
         display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; font-weight: 600;
         color: var(--text-muted); cursor: pointer; user-select: none;
     }
-    .pnd-inc-table-wrap { width: 100%; overflow-x: auto; max-height: 480px; }
+    .pnd-inc-table-wrap { width: 100%; overflow-x: auto; }
     .pnd-inc-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; text-align: left; }
     .pnd-inc-table th {
         position: sticky; top: 0; z-index: 3; background: #1e3a8a; color: #ffffff;
@@ -607,16 +762,27 @@
 
     .btn-emp-corr {
         background: rgba(239, 68, 68, 0.08); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.25);
-        border-radius: 6px; padding: 0.2rem 0.45rem; font-size: 0.7rem; font-weight: 700; cursor: pointer;
-        white-space: nowrap;
+        border-radius: 6px; padding: 0.22rem 0.48rem; font-size: 0.7rem; font-weight: 700; cursor: pointer;
+        white-space: nowrap; display: inline-flex; align-items: center; gap: 0.25rem;
     }
     .btn-emp-corr:hover { background: #dc2626; color: #ffffff; }
+    .btn-emp-corr.has-pend { background: #dc2626; color: #ffffff; border-color: #dc2626; }
+    .btn-emp-corr.has-pend:hover { background: #b91c1c; }
+    .btn-emp-corr.has-done { background: rgba(16, 185, 129, 0.12); color: #047857; border-color: rgba(16, 185, 129, 0.35); }
+    .btn-emp-corr.has-done:hover { background: #10b981; color: #ffffff; }
+    .pnd-emp-corr-pill {
+        display: inline-flex; align-items: center; gap: 3px; font-size: 0.64rem; font-weight: 700;
+        padding: 0.08rem 0.42rem; border-radius: 9999px; margin-left: 4px; vertical-align: middle;
+    }
+    .pnd-emp-corr-pill.is-pend { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
+    .pnd-emp-corr-pill.is-done { background: rgba(16, 185, 129, 0.14); color: #047857; }
 </style>
 @endpush
 
 @push('scripts')
 <script>
     const PUEDE_PARTICIPAR_PND = @json(auth()->user()->can('actions.prenomina_participar'));
+    const PUEDE_EDITAR_CELDAS = @json(auth()->user()->can('actions.incidencias_editar'));
     let currentDetailPn = @json($prenominaData);
     let detailComposerMode = 'COMENTARIO';
     let selectedPreviewDocId = null;
@@ -691,6 +857,30 @@
             corrPill?.classList.add('hidden');
         }
 
+        // VoBo Bilateral (RH -> Nóminas)
+        const rhDone = Boolean(pn.vobo_rh_fecha);
+        const nomDone = Boolean(pn.vobo_nomina_fecha);
+        document.getElementById('pnd-vobo-rh-box')?.classList.toggle('is-done', rhDone);
+        const rhDot = document.getElementById('pnd-vobo-rh-dot');
+        if (rhDot) rhDot.innerHTML = rhDone ? SVG_CHECK : '1';
+        const rhSub = document.getElementById('pnd-vobo-rh-sub');
+        if (rhSub) rhSub.textContent = rhDone ? `Liberada por ${pn.vobo_rh_nombre} · ${pn.vobo_rh_fecha}` : 'Pendiente de liberar a Nóminas';
+        const btnRh = document.getElementById('btn-vobo-rh');
+        if (btnRh) btnRh.classList.toggle('hidden', rhDone || pn.estatus === 'CERRADA');
+
+        document.getElementById('pnd-vobo-nom-box')?.classList.toggle('is-done', nomDone);
+        const nomDot = document.getElementById('pnd-vobo-nom-dot');
+        if (nomDot) nomDot.innerHTML = nomDone ? SVG_CHECK : '2';
+        const nomSub = document.getElementById('pnd-vobo-nom-sub');
+        if (nomSub) nomSub.textContent = nomDone
+            ? `Validada por ${pn.vobo_nomina_nombre} · ${pn.vobo_nomina_fecha}`
+            : (rhDone ? 'Lista para revisión y validación de Nóminas' : 'En espera de VoBo de RH');
+        const btnNom = document.getElementById('btn-vobo-nom');
+        if (btnNom) btnNom.classList.toggle('hidden', !rhDone || nomDone);
+
+        // Checklist de control
+        renderChecklist(pn.checklist || []);
+
         // Documentos
         const docs = Array.isArray(pn.adjuntos) ? pn.adjuntos : [];
         document.getElementById('pnd-docs-count').textContent = docs.length;
@@ -755,6 +945,11 @@
                 `;
             }).join('');
             feed.scrollTop = feed.scrollHeight;
+        }
+
+        // Si la tabla de incidencias ya está cargada, refrescar contadores de correcciones por empleado
+        if (typeof pndIncPayload !== 'undefined' && pndIncPayload) {
+            renderIncidenciasTable();
         }
     }
 
@@ -997,12 +1192,195 @@
                 body: JSON.stringify({ estatus: newStatus })
             });
             const data = await resp.json().catch(() => ({}));
+            if (resp.status === 422 && data.requires_force) {
+                const forceRes = await Swal.fire({
+                    icon: 'warning',
+                    title: 'Hay pendientes en este periodo',
+                    text: data.error,
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, cerrar de todas formas',
+                    cancelButtonText: 'Cancelar y revisar',
+                    confirmButtonColor: '#dc2626',
+                    cancelButtonColor: '#64748b'
+                });
+                if (!forceRes.isConfirmed) {
+                    if (sel) sel.value = prevStatus;
+                    return;
+                }
+                const resp2 = await fetch(`/prenomina/${currentDetailPn.id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                    body: JSON.stringify({ estatus: newStatus, forzar_cierre: true })
+                });
+                const data2 = await resp2.json().catch(() => ({}));
+                if (!resp2.ok || !data2.success) throw new Error(data2.error || 'No se pudo cerrar la prenómina.');
+                renderDetailPage(data2.prenomina);
+                loadPrenominaIncidencias();
+                Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Prenómina cerrada y congelada', showConfirmButton: false, timer: 2000 });
+                return;
+            }
             if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar el estatus.');
             renderDetailPage(data.prenomina);
+            loadPrenominaIncidencias();
             Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Estatus actualizado', showConfirmButton: false, timer: 1600 });
         } catch (err) {
             if (sel) sel.value = prevStatus;
             Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+        }
+    }
+
+    function renderChecklist(lista) {
+        const wrap = document.getElementById('pnd-checklist-wrap');
+        const prog = document.getElementById('pnd-chk-progress');
+        if (!wrap) return;
+        const doneCount = lista.filter(i => i.checked).length;
+        if (prog) prog.textContent = `${doneCount}/${lista.length}`;
+
+        wrap.innerHTML = lista.map(item => `
+            <label class="pnd-chk-row ${item.checked ? 'is-checked' : ''}">
+                <span class="pnd-chk-left">
+                    <input type="checkbox" ${item.checked ? 'checked' : ''} ${PUEDE_PARTICIPAR_PND ? '' : 'disabled'} onchange="toggleChecklistItem('${escapeHtmlPnd(item.key)}', this)">
+                    <span class="pnd-chk-label">${escapeHtmlPnd(item.label)}</span>
+                </span>
+                <span class="pnd-chk-meta">${item.checked && item.usuario ? escapeHtmlPnd(item.usuario) + ' · ' + escapeHtmlPnd(item.fecha) : ''}</span>
+            </label>
+        `).join('');
+    }
+
+    async function toggleChecklistItem(key, checkboxEl) {
+        const checked = Boolean(checkboxEl.checked);
+        checkboxEl.disabled = true;
+        try {
+            const resp = await fetch(`/prenomina/${currentDetailPn.id}/checklist`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ key, checked })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar el checklist.');
+            currentDetailPn.checklist = data.checklist;
+            renderChecklist(data.checklist);
+        } catch (err) {
+            checkboxEl.checked = !checked;
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+        } finally {
+            checkboxEl.disabled = false;
+        }
+    }
+
+    async function grantVoboRh(btnEl) {
+        const c = await Swal.fire({
+            icon: 'question',
+            title: '¿Liberar prenómina a Nóminas?',
+            text: 'Confirmas que las incidencias, vacaciones, incapacidades y horas extras de RH están completas y listas para Nóminas.',
+            showCancelButton: true,
+            confirmButtonText: 'Sí, liberar a Nóminas',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#2563eb',
+            cancelButtonColor: '#64748b'
+        });
+        if (!c.isConfirmed) return;
+
+        btnEl.disabled = true;
+        try {
+            const resp = await fetch(`/prenomina/${currentDetailPn.id}/vobo-rh`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({})
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo registrar el VoBo de RH.');
+            renderDetailPage(data.prenomina);
+            Swal.fire({ icon: 'success', title: 'VoBo de RH registrado', text: data.message, confirmButtonText: 'Aceptar', confirmButtonColor: '#2563eb' });
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+            btnEl.disabled = false;
+        }
+    }
+
+    async function grantVoboNomina(btnEl) {
+        const c = await Swal.fire({
+            icon: 'question',
+            title: '¿Validar VoBo de Nóminas?',
+            text: 'Al confirmar, todas las vacaciones, incapacidades y horas extras aprobadas de este periodo se marcarán automáticamente como "En Nómina".',
+            showCancelButton: true,
+            confirmButtonText: 'Sí, validar y marcar En Nómina',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#10b981',
+            cancelButtonColor: '#64748b'
+        });
+        if (!c.isConfirmed) return;
+
+        btnEl.disabled = true;
+        try {
+            const resp = await fetch(`/prenomina/${currentDetailPn.id}/vobo-nomina`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({})
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo registrar el VoBo de Nóminas.');
+            renderDetailPage(data.prenomina);
+            Swal.fire({ icon: 'success', title: 'VoBo de Nóminas registrado', text: data.message, confirmButtonText: 'Aceptar', confirmButtonColor: '#10b981' });
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+            btnEl.disabled = false;
+        }
+    }
+
+    function openCellEditModal(nEmp, nombre, fechaIso, fechaFmt, currentCode) {
+        if (!PUEDE_EDITAR_CELDAS || currentDetailPn.estatus === 'CERRADA') return;
+        document.getElementById('ce-emp').value = nEmp;
+        document.getElementById('ce-fecha').value = fechaIso;
+        document.getElementById('ce-subtitle').textContent = `#${nEmp} — ${nombre} · ${fechaFmt}`;
+        const mapCodeToTipo = {
+            A: 'Asistencia', FJ: 'Justificado', FI: 'Falta',
+            PCS: 'PCS', PSS: 'PSS', SUSP: 'SUSP', FEST: 'FEST', 'INC INT': 'INC INT'
+        };
+        document.getElementById('ce-tipo').value = mapCodeToTipo[currentCode] || 'Justificado';
+        document.getElementById('ce-justif').value = '';
+        document.getElementById('cellEditModal')?.classList.remove('hidden');
+    }
+
+    function closeCellEditModal() {
+        document.getElementById('cellEditModal')?.classList.add('hidden');
+    }
+
+    async function submitCellEdit(btnEl) {
+        const nEmp = document.getElementById('ce-emp').value;
+        const fecha = document.getElementById('ce-fecha').value;
+        const tipo = document.getElementById('ce-tipo').value;
+        const justif = document.getElementById('ce-justif').value.trim();
+
+        const c = await Swal.fire({
+            icon: 'question',
+            title: `¿Aplicar "${tipo}"?`,
+            text: `Se actualizará la incidencia del empleado #${nEmp} para el ${fecha} directamente en el sistema.`,
+            showCancelButton: true,
+            confirmButtonText: 'Sí, aplicar ajuste',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#2563eb',
+            cancelButtonColor: '#64748b'
+        });
+        if (!c.isConfirmed) return;
+
+        btnEl.disabled = true;
+        try {
+            const resp = await fetch(`/prenomina/${currentDetailPn.id}/celda`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ n_empleado: nEmp, fecha, tipo, justificacion: justif || null })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo guardar el ajuste.');
+            closeCellEditModal();
+            if (data.prenomina) renderDetailPage(data.prenomina);
+            loadPrenominaIncidencias();
+            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: data.message, showConfirmButton: false, timer: 1800 });
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+        } finally {
+            btnEl.disabled = false;
         }
     }
 
@@ -1111,6 +1489,38 @@
 
             pndIncPayload = data;
             document.getElementById('pnd-inc-badge').textContent = `${data.periodo.start_fmt} → ${data.periodo.end_fmt} (${data.periodo.tipo_pago})`;
+
+            // Banner de foto congelada (Snapshot)
+            const snapBar = document.getElementById('pnd-snapshot-bar');
+            if (snapBar) {
+                if (data.is_snapshot) {
+                    snapBar.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Foto congelada al cierre (${escapeHtmlPnd(data.snapshot_fecha || 'Cerrada')}) — Los datos históricos quedan protegidos aunque se modifiquen incidencias posteriores.`;
+                    snapBar.classList.remove('hidden');
+                } else {
+                    snapBar.classList.add('hidden');
+                }
+            }
+
+            // Semáforo de pendientes de pre-validación
+            const pendBar = document.getElementById('pnd-pendientes-bar');
+            const pend = data.pendientes || null;
+            if (pendBar && pend) {
+                if (pend.total === 0) {
+                    pendBar.className = 'pnd-pendientes-bar is-ok';
+                    pendBar.innerHTML = `${SVG_CHECK} Sin solicitudes ni correcciones pendientes en este periodo — Lista para cierre.`;
+                } else {
+                    pendBar.className = 'pnd-pendientes-bar has-warn';
+                    const chips = [];
+                    if (pend.incidencias > 0) chips.push(`<a href="{{ route('incidencias.index') }}?tab=solicitudes-tab" class="pnd-pend-chip">${pend.incidencias} Incidencia(s) pend.</a>`);
+                    if (pend.vacaciones > 0) chips.push(`<a href="{{ route('vacaciones.index') }}?tab=vac-solicitudes-tab" class="pnd-pend-chip">${pend.vacaciones} Vacación(es) pend.</a>`);
+                    if (pend.incapacidades > 0) chips.push(`<a href="{{ route('incapacidades.index') }}?tab=inc-solicitudes-tab" class="pnd-pend-chip">${pend.incapacidades} Incapacidad(es) pend.</a>`);
+                    if (pend.horas_extras > 0) chips.push(`<a href="{{ route('horas-extras.index') }}?tab=he-solicitudes-tab" class="pnd-pend-chip">${pend.horas_extras} Horas Extra pend.</a>`);
+                    if (pend.correcciones > 0) chips.push(`<a href="#pnd-chat-feed" class="pnd-pend-chip">${pend.correcciones} Corrección(es) en chat</a>`);
+                    pendBar.innerHTML = `<span style="display:inline-flex;align-items:center;gap:4px;font-weight:700;">${SVG_WARN} Pendientes por aprobar (${pend.total}):</span> ${chips.join('')}`;
+                }
+                pendBar.classList.remove('hidden');
+            }
+
             document.getElementById('sum-emp').textContent = data.summary.empleados;
             document.getElementById('sum-fi').textContent = data.summary.faltas;
             document.getElementById('sum-vac').textContent = data.summary.vacaciones;
@@ -1170,8 +1580,38 @@
         }
     }
 
+    function getCorreccionesPorEmpleado() {
+        const map = {};
+        const msgs = (currentDetailPn && Array.isArray(currentDetailPn.mensajes)) ? currentDetailPn.mensajes : [];
+        msgs.forEach(m => {
+            const txt = String(m.mensaje || '');
+            if (m.tipo === 'CORRECCION') {
+                const matches = txt.match(/#(\d+)\b/g);
+                if (matches) {
+                    const uniqueEmps = new Set(matches.map(s => s.slice(1)));
+                    uniqueEmps.forEach(empId => {
+                        if (!map[empId]) map[empId] = { total: 0, pendientes: 0, resueltas: 0, ajustes: 0 };
+                        map[empId].total++;
+                        if (m.resuelto) map[empId].resueltas++;
+                        else map[empId].pendientes++;
+                    });
+                }
+            } else if (m.tipo === 'SISTEMA' && txt.startsWith('Ajustó incidencia de #')) {
+                const match = txt.match(/#(\d+)\b/);
+                if (match) {
+                    const empId = match[1];
+                    if (!map[empId]) map[empId] = { total: 0, pendientes: 0, resueltas: 0, ajustes: 0 };
+                    map[empId].total++;
+                    map[empId].ajustes++;
+                }
+            }
+        });
+        return map;
+    }
+
     function renderIncidenciasTable() {
         if (!pndIncPayload) return;
+        const corrMap = getCorreccionesPorEmpleado();
         const q = (document.getElementById('pnd-inc-search')?.value || '').toLowerCase().trim();
         const suc = document.getElementById('pnd-inc-sucursal')?.value || '';
         const soloNov = Boolean(document.getElementById('pnd-inc-solo-nov')?.checked);
@@ -1204,11 +1644,17 @@
             return;
         }
 
+        const canClickCell = PUEDE_EDITAR_CELDAS && !pndIncPayload.is_snapshot && currentDetailPn.estatus !== 'CERRADA';
         tbody.innerHTML = slice.map(r => {
-            const daysTds = (r.days || []).map(code => {
-                if (!code) return `<td style="text-align:center;color:var(--text-muted);">—</td>`;
+            const safeName = escapeHtmlPnd(r.nombre).replace(/'/g, "\\'");
+            const daysTds = (r.days || []).map((code, idx) => {
+                const dInfo = (pndIncPayload.dates || [])[idx] || {};
+                const clickAttr = canClickCell
+                    ? `class="pnd-cell-editable" onclick="openCellEditModal(${r.n_empleado}, '${safeName}', '${escapeHtmlPnd(dInfo.iso || '')}', '${escapeHtmlPnd(dInfo.full_label || '')}', '${escapeHtmlPnd(code)}')" title="Clic para ajustar incidencia (${escapeHtmlPnd(dInfo.full_label || '')})"`
+                    : '';
+                if (!code) return `<td ${clickAttr} style="text-align:center;color:var(--text-muted);">—</td>`;
                 const cls = code === 'INC INT' ? 'pnc-INC' : `pnc-${code}`;
-                return `<td style="text-align:center;"><span class="pnc-badge ${cls}">${escapeHtmlPnd(code)}</span></td>`;
+                return `<td ${clickAttr} style="text-align:center;"><span class="pnc-badge ${cls}">${escapeHtmlPnd(code)}</span></td>`;
             }).join('');
 
             const heImpFmt = r.importe_he > 0
@@ -1218,14 +1664,29 @@
                 ? (r.comentarios_he || []).map(c => `<div style="font-size:0.71rem;line-height:1.3;">• ${escapeHtmlPnd(c)}</div>`).join('')
                 : '<span style="color:var(--text-muted);">—</span>';
 
+            const empCorr = corrMap[String(r.n_empleado)] || { total: 0, pendientes: 0, resueltas: 0, ajustes: 0 };
+            const corrTipParts = [];
+            if (empCorr.pendientes > 0) corrTipParts.push(`${empCorr.pendientes} pendiente(s)`);
+            if (empCorr.resueltas > 0) corrTipParts.push(`${empCorr.resueltas} resuelta(s)`);
+            if (empCorr.ajustes > 0) corrTipParts.push(`${empCorr.ajustes} ajuste(s) directo(s)`);
+            const corrTip = empCorr.total > 0
+                ? `${empCorr.total} corrección(es) en esta prenómina (${corrTipParts.join(', ')}) — Clic para notificar otra`
+                : 'Notificar corrección sobre este empleado';
+
+            const empNameBadge = empCorr.total > 0
+                ? `<span class="pnd-emp-corr-pill ${empCorr.pendientes > 0 ? 'is-pend' : 'is-done'}" title="${escapeHtmlPnd(corrTip)}">${empCorr.pendientes > 0 ? SVG_WARN : SVG_CHECK}${empCorr.total}</span>`
+                : '';
+
+            const btnCls = empCorr.pendientes > 0 ? 'has-pend' : (empCorr.total > 0 ? 'has-done' : '');
+            const btnCountHtml = empCorr.total > 0 ? `<span>${empCorr.total}</span>` : '';
             const corrTd = PUEDE_PARTICIPAR_PND
-                ? `<td style="text-align:center;"><button type="button" class="btn-emp-corr" onclick="notifyEmployeeCorrection(${r.n_empleado}, '${escapeHtmlPnd(r.nombre).replace(/'/g, "\\'")}')" title="Notificar corrección sobre este empleado">${SVG_WARN}</button></td>`
+                ? `<td style="text-align:center;"><button type="button" class="btn-emp-corr ${btnCls}" onclick="notifyEmployeeCorrection(${r.n_empleado}, '${safeName}')" title="${escapeHtmlPnd(corrTip)}">${SVG_WARN}${btnCountHtml}</button></td>`
                 : '';
 
             return `
                 <tr>
                     <td class="st-col-1" style="min-width:210px;">
-                        <div style="font-weight:700;color:var(--text-main);">#${r.n_empleado} — ${escapeHtmlPnd(r.nombre)}</div>
+                        <div style="font-weight:700;color:var(--text-main);">#${r.n_empleado} — ${escapeHtmlPnd(r.nombre)}${empNameBadge}</div>
                         <div style="font-size:0.69rem;color:var(--text-muted);">${escapeHtmlPnd(r.puesto)} · ${escapeHtmlPnd(r.razon_social)}</div>
                     </td>
                     <td style="white-space:nowrap;font-weight:600;">${escapeHtmlPnd(r.sucursal)}</td>

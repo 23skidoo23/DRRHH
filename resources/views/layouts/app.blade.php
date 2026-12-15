@@ -1159,10 +1159,43 @@
 
                         let html = '<div style="display: flex; flex-direction: column; gap: 0.85rem; padding: 0.25rem 0;">';
 
-                        // Cumpleaños
-                        if (data.cumpleanos && data.cumpleanos.length > 0) {
+                        // Alertas de Prenómina (Correcciones y Listas para Nóminas)
+                        if (data.prenominaAlertas && data.prenominaAlertas.length > 0) {
                             html += `
                                 <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                                    <div style="font-weight: 600; color: #1d4ed8; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.15rem;">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                                        Alertas de Prenómina
+                                    </div>
+                                    <div style="display: flex; flex-direction: column; gap: 0.35rem;">
+                            `;
+                            data.prenominaAlertas.forEach(a => {
+                                const isCorr = a.tipo === 'CORRECCION';
+                                const tagBg = isCorr ? 'rgba(239,68,68,0.12)' : 'rgba(29,78,216,0.12)';
+                                const tagColor = isCorr ? '#dc2626' : '#1d4ed8';
+                                const tagTxt = isCorr ? 'Corrección' : 'Lista Nóminas';
+                                html += `
+                                    <a href="${a.url}" style="color: var(--text-main); text-decoration: none; display: flex; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.6rem; border-radius: 8px; background-color: var(--bg-page); border: 1px solid var(--border-color); transition: all 0.2s ease;">
+                                        <div style="display: flex; justify-content: space-between; font-size: 0.75rem; font-weight: 600; align-items: center; gap: 0.4rem;">
+                                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.titulo}</span>
+                                            <span style="font-size: 0.64rem; color: ${tagColor}; font-weight: 700; background-color: ${tagBg}; padding: 1px 6px; border-radius: 4px; flex-shrink: 0;">${tagTxt}</span>
+                                        </div>
+                                        <div style="font-size: 0.67rem; color: var(--text-muted);">${a.sub}</div>
+                                    </a>
+                                `;
+                            });
+                            html += `
+                                    </div>
+                                </div>
+                            `;
+                        }
+
+                        // Cumpleaños
+                        if (data.cumpleanos && data.cumpleanos.length > 0) {
+                            const hasPn = data.prenominaAlertas && data.prenominaAlertas.length > 0;
+                            const borderTopPn = hasPn ? 'border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.25rem;' : '';
+                            html += `
+                                <div style="display: flex; flex-direction: column; gap: 0.4rem; ${borderTopPn}">
                                     <div style="font-weight: 600; color: #db2777; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.15rem;">
                                         🎂 ¡Cumpleaños de Hoy!
                                     </div>

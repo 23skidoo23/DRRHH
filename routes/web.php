@@ -228,6 +228,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/prenomina', [PrenominaController::class, 'store'])->name('prenomina.store');
         Route::put('/prenomina/{id}', [PrenominaController::class, 'update'])->whereNumber('id')->name('prenomina.update');
         Route::delete('/prenomina/{id}', [PrenominaController::class, 'destroy'])->whereNumber('id')->name('prenomina.destroy');
+        Route::post('/prenomina/{id}/vobo-rh', [PrenominaController::class, 'voboRh'])->whereNumber('id')->name('prenomina.voboRh');
     });
 
     Route::middleware('can:actions.prenomina_participar')->group(function () {
@@ -237,6 +238,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/prenomina/{id}/mensajes', [PrenominaController::class, 'enviarMensaje'])->whereNumber('id')->name('prenomina.mensajes.enviar');
         Route::post('/prenomina/{id}/correcciones/{mensajeId}/resolver', [PrenominaController::class, 'resolverCorreccion'])
             ->whereNumber('id')->whereNumber('mensajeId')->name('prenomina.correcciones.resolver');
+        Route::post('/prenomina/{id}/vobo-nomina', [PrenominaController::class, 'voboNomina'])->whereNumber('id')->name('prenomina.voboNomina');
+        Route::post('/prenomina/{id}/checklist', [PrenominaController::class, 'actualizarChecklist'])->whereNumber('id')->name('prenomina.checklist');
+    });
+
+    Route::middleware('can:actions.incidencias_editar')->group(function () {
+        Route::post('/prenomina/{id}/celda', [PrenominaController::class, 'actualizarCelda'])->whereNumber('id')->name('prenomina.celda');
     });
 
     Route::middleware('can:modules.incidencias')->group(function () {
