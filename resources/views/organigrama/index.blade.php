@@ -219,6 +219,19 @@
     .node-puesto-item.puesto-abierto { background-color: var(--primary); color: white; border-color: var(--primary); }
     .node-puesto-item.puesto-abierto .puesto-total { background-color: white; color: var(--primary); border-color: white; }
 
+    /* ----- Cobertura: empleados actuales contra estimados (12-15, diseño "A" escogido por el usuario) -----
+       Cada puesto/sucursal con estimado lleva la clase cob-cubierto | cob-faltan | cob-sobran, que define --cob (su color).
+       El contador dice actuales/estimados ("3/5") y toma ese color. Sin estimado: el contador de siempre, sin color. */
+    .cob-cubierto { --cob: var(--activo); }
+    .cob-faltan { --cob: #d97706; }
+    .cob-sobran { --cob: var(--baja); }
+    :is(.cob-cubierto, .cob-faltan, .cob-sobran) .puesto-total { color: var(--cob); border-color: var(--cob); background-color: var(--bg-card); }
+    /* En la sucursal: renglón chico con su "actuales/estimados" debajo de "N personas" */
+    .nodo-sucursal .cob-fila { display: flex; align-items: center; }
+    /* Leyenda de colores en los controles del mapa */
+    .cob-leyenda { display: inline-flex; gap: 0.5rem; font-size: 0.7rem; font-weight: 600; color: var(--text-muted); padding: 0 0.35rem; cursor: help; }
+    .cob-leyenda span::before { content: '●'; margin-right: 0.15rem; color: var(--cob); }
+
     /* Texto "Cargando…", error o "sin empleados" debajo del nodo del puesto */
     .rama-estado { margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-muted); }
 
@@ -324,6 +337,10 @@
         <div class="tree-container" id="lienzoOrganigrama">
             {{-- Controles del mapa: dentro del marco pero fuera del árbol (no se mueven con él) --}}
             <div class="mapa-controles">
+                {{-- Colores de la cobertura (actuales contra estimados) --}}
+                <span class="cob-leyenda" title="Empleados actuales contra estimados (módulo Estimados)">
+                    <span class="cob-cubierto">cubierto</span><span class="cob-faltan">faltan</span><span class="cob-sobran">sobran</span>
+                </span>
                 <button type="button" onclick="zoomBoton(1 / 1.2)" title="Alejar" aria-label="Alejar">−</button>
                 <span id="mapaZoomTexto">100%</span>
                 <button type="button" onclick="zoomBoton(1.2)" title="Acercar" aria-label="Acercar">+</button>
@@ -425,16 +442,26 @@
                                                     {{-- Puesto = botón con su contador de empleados ACTIVOS. Clic: de este puesto cuelgan
                                                          sus sucursales y personas (clicPuesto pide la lista al servidor en ese momento).
                                                          Sin gente: no hace nada --}}
-                                                    @php $totalPuesto = (int) ($conteoPuestos[$puesto->ID] ?? 0); @endphp
+                                                    @php
+                                                        $totalPuesto = (int) ($conteoPuestos[$puesto->ID] ?? 0);
+                                                        // Cobertura (12-15): actuales contra estimados (va primero en el title, antes de la descripción). Si el estimado es compartido con otros
+                                                        // subdepartamentos, "actuales" es la suma de todos ellos (ver coberturaPuestos)
+                                                        $cob = $cobertura[$puesto->ID] ?? ['estado' => 'sin', 'estimados' => null, 'actuales' => $totalPuesto, 'compartido' => [], 'texto' => ''];
+                                                        $conEstimado = $cob['estado'] !== 'sin';
+                                                        // Sin gente pero con estimado: se puede abrir para ver en qué sucursales falta
+                                                        $sinGente = $totalPuesto === 0 && !($cob['estimados'] > 0);
+                                                    @endphp
                                                     <li class="tree-item">
-                                                        <button type="button" class="node-puesto-item {{ $totalPuesto === 0 ? 'sin-gente' : '' }}"
-                                                                title="{{ $puesto->Descripcion ?: 'Sin descripción' }}"
+                                                        <button type="button" class="node-puesto-item {{ $sinGente ? 'sin-gente' : '' }} {{ $conEstimado ? 'cob-' . $cob['estado'] : '' }}"
+                                                                title="{{ $cob['texto'] !== '' ? $cob['texto'] . "\n\n" : '' }}{{ $puesto->Descripcion ?: 'Sin descripción' }}"
                                                                 data-puesto-id="{{ $puesto->ID }}"
                                                                 data-puesto-nombre="{{ $puesto->Nombre_Puesto }}"
                                                                 data-total="{{ $totalPuesto }}"
+                                                                @if($cob['estimados'] > 0) data-estimados="{{ $cob['estimados'] }}" @endif
                                                                 onclick="clicPuesto(this)">
                                                             <span class="puesto-nombre">{{ $puesto->Nombre_Puesto }}</span>
-                                                            <span class="puesto-total">{{ $totalPuesto }}</span>
+                                                            {{-- Compartido: el número es el total del grupo, con ⓘ (el detalle va en el title) --}}
+                                                            <span class="puesto-total">{{ $totalPuesto }}@if($conEstimado)<span class="cob-est">{{ $cob['compartido'] ? ' · ' . $cob['actuales'] : '' }}/{{ $cob['estimados'] }}{{ $cob['compartido'] ? ' ⓘ' : '' }}</span>@endif</span>
                                                         </button>
                                                     </li>
                                                 @endforeach
@@ -893,7 +920,9 @@
     }
 
     async function clicPuesto(boton) {
-        if (boton.dataset.total === '0') return; // puesto sin gente: no hace nada (ni cierra la rama abierta)
+        // Puesto sin gente: no hace nada (ni cierra la rama abierta)... salvo que tenga estimado: entonces se abre
+        // para ver en qué sucursales falta gente
+        if (boton.dataset.total === '0' && !boton.dataset.estimados) return;
 
         const yaAbierto = boton.classList.contains('puesto-abierto');
         // Cada cambio del árbol va dentro de mantenerFijo(boton, ...): el puesto no se mueve de la pantalla
@@ -920,13 +949,36 @@
 
             mantenerFijo(boton, () => {
                 estado.remove();
-                const rama = pintarEmpleados(datos.empleados);
+                const rama = pintarEmpleados(datos.empleados, datos.cobertura || []);
                 rama.classList.add('rama-puesto');
                 itemPuesto.appendChild(rama);
             });
         } catch (error) {
             estado.textContent = 'No se pudo cargar la lista. Intenta de nuevo.';
         }
+    }
+
+    // Misma normalización que el servidor: sin acentos, mayúsculas, sin espacios extra
+    function normalizarTexto(texto) {
+        return (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    }
+
+    // Cobertura de un nodo de sucursal: renglón chico "actuales/estimados" con el mismo color que el puesto.
+    // c = {actuales, estimados, estado} o undefined (esa sucursal no tiene estimado)
+    function pintarCoberturaSucursal(nodo, c) {
+        if (!c || c.estado === 'sin') {
+            if (c) nodo.title = 'Sin estimado en esta sucursal';
+            return;
+        }
+        nodo.classList.add('cob-' + c.estado);
+        const diferencia = Math.abs(c.actuales - c.estimados);
+        nodo.title = `${c.actuales} de ${c.estimados} estimados · ` +
+            (c.estado === 'cubierto' ? 'cubierto' : (c.estado === 'faltan' ? 'faltan ' : 'sobran ') + diferencia);
+
+        // crearElemento escribe texto plano (textContent): sin riesgo de XSS
+        const fila = crearElemento('small', 'cob-fila');
+        fila.appendChild(crearElemento('span', 'puesto-total', c.actuales + '/' + c.estimados));
+        nodo.appendChild(fila);
     }
 
     // Tarjeta de una persona: nombre (+ sucursal si se pide). Es enlace al detalle solo si el servidor
@@ -951,33 +1003,47 @@
     }
 
     // Arma lo que cuelga debajo del nodo del puesto y lo DEVUELVE (clicPuesto lo pega en su lugar)
-    function pintarEmpleados(empleados) {
-        if (empleados.length === 0) {
+    //   cobertura (12-15): [{sucursal, actuales, estimados, estado}] si el puesto tiene estimados; si no, []
+    function pintarEmpleados(empleados, cobertura = []) {
+        const conCobertura = cobertura.length > 0;
+
+        if (empleados.length === 0 && !conCobertura) {
             return crearElemento('div', 'rama-estado', 'Sin empleados activos en este puesto.');
         }
 
-        // Puesto chico: las personas cuelgan directo del puesto (con su sucursal, porque no hay nodo de sucursal)
-        if (empleados.length <= LIMITE_SIN_AGRUPAR) {
+        // Puesto chico SIN estimados: las personas cuelgan directo del puesto (con su sucursal, porque no hay nodo de
+        // sucursal). Con estimados siempre van por sucursal, para ver en cuál falta o sobra gente
+        if (!conCobertura && empleados.length <= LIMITE_SIN_AGRUPAR) {
             return listaPersonas(empleados, true);
         }
 
-        // Puesto grande: un nodo por sucursal, como un nivel más del árbol
+        // Un nodo por sucursal, como un nivel más del árbol. Las llaves van normalizadas ('Querétaro' = 'QUERETARO')
         const porSucursal = new Map();
+        const coberturaDe = new Map();
         empleados.forEach(e => {
-            if (!porSucursal.has(e.sucursal)) porSucursal.set(e.sucursal, []);
-            porSucursal.get(e.sucursal).push(e);
+            const llave = normalizarTexto(e.sucursal);
+            if (!porSucursal.has(llave)) porSucursal.set(llave, { nombre: e.sucursal, gente: [] });
+            porSucursal.get(llave).gente.push(e);
+        });
+        // Sucursales con estimado pero sin nadie de este puesto: también salen (en 0)
+        cobertura.forEach(c => {
+            const llave = normalizarTexto(c.sucursal);
+            coberturaDe.set(llave, c);
+            if (!porSucursal.has(llave)) porSucursal.set(llave, { nombre: c.sucursal, gente: [] });
         });
 
         const ramaSucursales = crearElemento('ul', 'tree-branch rama-sucursales');
-        porSucursal.forEach((gente, sucursal) => {
+        porSucursal.forEach(({ nombre: sucursal, gente }, llave) => {
             const li = crearElemento('li', 'tree-item');
             const nodo = crearElemento('button', 'tree-node nodo-sucursal');
             nodo.type = 'button';
             nodo.append(crearElemento('span', '', sucursal), crearElemento('small', '', gente.length + (gente.length === 1 ? ' persona' : ' personas')));
+            pintarCoberturaSucursal(nodo, coberturaDe.get(llave));
 
             // Clic: despliega/pliega SU gente. Cada sucursal es independiente (varias abiertas a la vez, como mapa).
             // Dentro de mantenerFijo: la sucursal que tocaste no se mueve de la pantalla
             nodo.addEventListener('click', () => {
+                if (gente.length === 0) return; // sucursal con estimado pero sin nadie: no hay a quién mostrar
                 mantenerFijo(nodo, () => {
                     const abierta = li.querySelector(':scope > .lista-personas');
                     if (abierta) {
