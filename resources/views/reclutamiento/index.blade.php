@@ -720,7 +720,7 @@
         position: fixed;
         inset: 0;
         background: rgba(0, 0, 0, 0.5);
-        backdrop-filter: blur(4px);
+        /* sin backdrop-filter (12-16): desenfocar páginas grandes hacía muy lentos los modales */
         z-index: 999;
         display: flex;
         justify-content: center;
