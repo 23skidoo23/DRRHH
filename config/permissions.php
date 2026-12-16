@@ -27,6 +27,7 @@ return [
         'incapacidades'    => ['label' => 'Incapacidades',      'desc' => 'Solicitudes y control de incapacidades médicas del personal'],
         'incidencias'      => ['label' => 'Incidencias',        'desc' => 'Conciliación del checador, matriz y reportes de asistencia'],
         'horas_extras'     => ['label' => 'Horas Extras',       'desc' => 'Solicitudes, visto bueno y control de horas extras'],
+        'prenomina'        => ['label' => 'Prenómina',          'desc' => 'Calendario de prenóminas, adjuntos, conversaciones y correcciones'],
         'checadores'       => ['label' => 'Checadores',         'desc' => 'Alta de checadores, lector y modo push'],
         'reclutamiento'    => ['label' => 'Reclutamiento',      'desc' => 'Candidatos y su historial'],
         'historial'        => ['label' => 'Historial',          'desc' => 'Bitácora de cambios'],
@@ -50,5 +51,7 @@ return [
         // Empleados sin tipo de pago: solo roles con LOS DOS. Regla en Usuario::puedeGestionarEmpleado()
         'personal_quincenal'      => ['label' => 'Editar personal Quincenal', 'desc' => 'Editar y avanzar procesos (vacaciones, incapacidades, asistencias y relojes) de empleados con pago Quincenal'],
         'personal_semanal'        => ['label' => 'Editar personal Semanal',   'desc' => 'Editar y avanzar procesos (vacaciones, incapacidades, asistencias y relojes) de empleados con pago Semanal'],
+        'prenomina_gestionar'     => ['label' => 'Gestionar prenóminas',    'desc' => 'Programar, editar y cerrar fechas de prenómina en el calendario'],
+        'prenomina_participar'    => ['label' => 'Participar en prenóminas','desc' => 'Adjuntar documentos, comentar y notificar correcciones en prenóminas'],
     ],
 ];

@@ -202,10 +202,47 @@ class EmpleadoController extends Controller
             ->select(['ID', 'N_Empleado', 'Tipo_de_Contrato', 'F_Vence'])
             ->get();
 
+        $prenominaAlertas = [];
+        $user = auth()->user();
+        if ($user && $user->can('modules.prenomina') && \Illuminate\Support\Facades\Schema::hasTable('prenominas')) {
+            $conCorreccion = \App\Models\Prenomina::where('Estatus', \App\Models\Prenomina::ESTATUS_CORRECCION)
+                ->orderByDesc('updated_at')
+                ->limit(10)
+                ->get(['id', 'Titulo', 'Tipo_Pago', 'Fecha_Cierre']);
+            foreach ($conCorreccion as $p) {
+                $prenominaAlertas[] = [
+                    'id'     => $p->id,
+                    'tipo'   => 'CORRECCION',
+                    'titulo' => $p->Titulo,
+                    'sub'    => 'Corrección pendiente · ' . \Carbon\Carbon::parse($p->Fecha_Cierre)->format('d/m/Y'),
+                    'url'    => route('prenomina.detalle', $p->id),
+                ];
+            }
+
+            if (in_array($user->Rol, ['Admin', 'Nominas', 'RH'], true)) {
+                $listasNomina = \App\Models\Prenomina::whereNotNull('VoBo_RH_Fecha')
+                    ->whereNull('VoBo_Nomina_Fecha')
+                    ->where('Estatus', '!=', \App\Models\Prenomina::ESTATUS_CERRADA)
+                    ->orderByDesc('VoBo_RH_Fecha')
+                    ->limit(10)
+                    ->get(['id', 'Titulo', 'Tipo_Pago', 'Fecha_Cierre']);
+                foreach ($listasNomina as $p) {
+                    $prenominaAlertas[] = [
+                        'id'     => $p->id,
+                        'tipo'   => 'LISTA_NOMINA',
+                        'titulo' => $p->Titulo,
+                        'sub'    => 'Lista para Nóminas · ' . \Carbon\Carbon::parse($p->Fecha_Cierre)->format('d/m/Y'),
+                        'url'    => route('prenomina.detalle', $p->id),
+                    ];
+                }
+            }
+        }
+
         return response()->json([
-            'cumpleanos' => $cumpleanos,
-            'contratosVencer' => $contratosVencer,
-            'total' => $cumpleanos->count() + $contratosVencer->count()
+            'cumpleanos'       => $cumpleanos,
+            'contratosVencer'  => $contratosVencer,
+            'prenominaAlertas' => $prenominaAlertas,
+            'total'            => $cumpleanos->count() + $contratosVencer->count() + count($prenominaAlertas),
         ]);
     }
 }

@@ -21,6 +21,7 @@ use App\Http\Controllers\DiarioController;
 use App\Http\Controllers\VacacionController;
 use App\Http\Controllers\IncapacidadController;
 use App\Http\Controllers\HoraExtraController;
+use App\Http\Controllers\PrenominaController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\ChecadorController;
 use App\Http\Controllers\ChecadorSyncController;
@@ -207,6 +208,42 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:actions.horas_extras_aprobar')->group(function () {
         Route::post('/horas-extras/{id}/aprobar', [HoraExtraController::class, 'aprobar'])->name('horas-extras.aprobar');
+    });
+
+    Route::middleware('can:modules.prenomina')->group(function () {
+        Route::get('/prenomina', [PrenominaController::class, 'index'])->name('prenomina.index');
+        Route::get('/prenomina/eventos', [PrenominaController::class, 'eventos'])->name('prenomina.eventos');
+        Route::get('/prenomina/{id}/detalle', [PrenominaController::class, 'detalle'])->whereNumber('id')->name('prenomina.detalle');
+        Route::get('/prenomina/{id}/incidencias', [PrenominaController::class, 'incidenciasData'])->whereNumber('id')->name('prenomina.incidencias');
+        Route::get('/prenomina/{id}', [PrenominaController::class, 'show'])->whereNumber('id')->name('prenomina.show');
+        Route::get('/prenomina/{id}/adjuntos/{adjuntoId}/descargar', [PrenominaController::class, 'descargarAdjunto'])
+            ->whereNumber('id')->whereNumber('adjuntoId')->name('prenomina.adjuntos.descargar');
+        Route::get('/prenomina/{id}/adjuntos/{adjuntoId}/ver', [PrenominaController::class, 'verAdjunto'])
+            ->whereNumber('id')->whereNumber('adjuntoId')->name('prenomina.adjuntos.ver');
+        Route::get('/prenomina/{id}/adjuntos/{adjuntoId}/preview-excel', [PrenominaController::class, 'previewExcel'])
+            ->whereNumber('id')->whereNumber('adjuntoId')->name('prenomina.adjuntos.previewExcel');
+    });
+
+    Route::middleware('can:actions.prenomina_gestionar')->group(function () {
+        Route::post('/prenomina', [PrenominaController::class, 'store'])->name('prenomina.store');
+        Route::put('/prenomina/{id}', [PrenominaController::class, 'update'])->whereNumber('id')->name('prenomina.update');
+        Route::delete('/prenomina/{id}', [PrenominaController::class, 'destroy'])->whereNumber('id')->name('prenomina.destroy');
+        Route::post('/prenomina/{id}/vobo-rh', [PrenominaController::class, 'voboRh'])->whereNumber('id')->name('prenomina.voboRh');
+    });
+
+    Route::middleware('can:actions.prenomina_participar')->group(function () {
+        Route::post('/prenomina/{id}/adjuntos', [PrenominaController::class, 'subirAdjunto'])->whereNumber('id')->name('prenomina.adjuntos.subir');
+        Route::delete('/prenomina/{id}/adjuntos/{adjuntoId}', [PrenominaController::class, 'eliminarAdjunto'])
+            ->whereNumber('id')->whereNumber('adjuntoId')->name('prenomina.adjuntos.eliminar');
+        Route::post('/prenomina/{id}/mensajes', [PrenominaController::class, 'enviarMensaje'])->whereNumber('id')->name('prenomina.mensajes.enviar');
+        Route::post('/prenomina/{id}/correcciones/{mensajeId}/resolver', [PrenominaController::class, 'resolverCorreccion'])
+            ->whereNumber('id')->whereNumber('mensajeId')->name('prenomina.correcciones.resolver');
+        Route::post('/prenomina/{id}/vobo-nomina', [PrenominaController::class, 'voboNomina'])->whereNumber('id')->name('prenomina.voboNomina');
+        Route::post('/prenomina/{id}/checklist', [PrenominaController::class, 'actualizarChecklist'])->whereNumber('id')->name('prenomina.checklist');
+    });
+
+    Route::middleware('can:actions.incidencias_editar')->group(function () {
+        Route::post('/prenomina/{id}/celda', [PrenominaController::class, 'actualizarCelda'])->whereNumber('id')->name('prenomina.celda');
     });
 
     Route::middleware('can:modules.incidencias')->group(function () {
