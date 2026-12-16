@@ -717,7 +717,6 @@
                     <label for="me-edit-tipo" style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Estado solicitado:</label>
                     <select id="me-edit-tipo" class="form-control" style="width: 100%; margin-top: 0.25rem; padding: 0.45rem; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-card); color: var(--text-main);">
                         <option value="Asistencia">Asistencia</option>
-                        <option value="Retardo">Retardo</option>
                         <option value="Falta">Falta</option>
                         <option value="Justificado">Justificado</option>
                     </select>
@@ -2444,7 +2443,7 @@
         const editTipo = document.getElementById('me-edit-tipo');
         if (editTipo) {
             let selectValue = 'Asistencia';
-            if (data.code === 'R') selectValue = 'Retardo';
+            if (data.code === 'R') selectValue = 'Justificado';
             else if (data.code === 'F') selectValue = 'Falta';
             else if (data.code === 'J') selectValue = 'Justificado';
             editTipo.value = selectValue;
