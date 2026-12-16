@@ -9,6 +9,7 @@ use App\Models\Personal;
 use App\Models\Vacacion;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
+use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,8 @@ use Illuminate\View\View;
 
 class VacacionController extends Controller
 {
+    use ValidaTipoPago;
+
     /**
      * Bandeja principal de solicitudes de vacaciones y creación de nuevas solicitudes.
      */
@@ -50,6 +53,7 @@ class VacacionController extends Controller
                 'personales.N_Empleado',
                 'personales.Nombre_Completo',
                 'laborales_empleado.Fisica',
+                'laborales_empleado.Tipo_Pago', // filtro y candado por tipo de pago (12-15)
                 'laborales_empleado.Nomeclatura',
                 'laborales_empleado.Jefe_Directo_ID',
                 'laborales_empleado.Dias_Vacaciones_Iniciales',
@@ -82,6 +86,7 @@ class VacacionController extends Controller
                     'departamento'      => $emp->Departamento ?: '—',
                     'subdepartamento'   => $emp->SubDepartamento ?: '—',
                     'sucursal'          => $emp->Fisica ?: '—',
+                    'tipo_pago'         => $emp->Tipo_Pago ?: '—', // '—' = sin capturar
                     'razon_social'      => $emp->Nomeclatura ?: '—',
                     'iniciales'         => (int) ($emp->Dias_Vacaciones_Iniciales ?? 0),
                     'disponibles'       => (int) ($emp->Dias_Vacaciones_Disponibles ?? 0),
@@ -173,6 +178,11 @@ class VacacionController extends Controller
         ]);
 
         $nEmpleado    = (int) $validated['n_empleado'];
+
+        // Candado por tipo de pago (12-15): no se solicita para empleados de otro grupo
+        if ($bloqueo = $this->bloqueoTipoPago($nEmpleado)) {
+            return $bloqueo;
+        }
         $fechaInicial = $validated['fecha_inicial'];
         $fechaFinal   = $validated['fecha_final'];
         $tomadas      = (int) $validated['tomadas'];
@@ -253,6 +263,11 @@ class VacacionController extends Controller
             return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($vacacion->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($vacacion->Estatus !== Vacacion::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -308,6 +323,11 @@ class VacacionController extends Controller
         $vacacion = Vacacion::with('personal.laboral.jefeDirecto')->find($id);
         if (!$vacacion) {
             return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($vacacion->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($vacacion->Estatus !== Vacacion::ESTATUS_PENDIENTE) {
@@ -409,6 +429,11 @@ class VacacionController extends Controller
             return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($vacacion->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($vacacion->Estatus !== Vacacion::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -478,6 +503,11 @@ class VacacionController extends Controller
         $vacacion = Vacacion::find($id);
         if (!$vacacion) {
             return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($vacacion->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($vacacion->Estatus !== Vacacion::ESTATUS_APROBADO) {

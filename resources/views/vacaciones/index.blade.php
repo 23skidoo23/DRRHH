@@ -143,6 +143,13 @@
                             <option value="{{ $pue }}">{{ $pue }}</option>
                         @endforeach
                     </select>
+                    {{-- Tipo de pago (12-15): '—' = sin capturar --}}
+                    <select id="vacEmpTipoPagoFilter" class="vac-mini-select" onchange="empCurrentPage = 1; applyEmpTableView()">
+                        <option value="">Tipo de Pago: Todos</option>
+                        <option value="Quincenal">Quincenal</option>
+                        <option value="Semanal">Semanal</option>
+                        <option value="—">Sin capturar</option>
+                    </select>
                     <button type="button" class="btn-secondary" style="padding: 0.42rem 0.75rem; font-size: 0.78rem;" onclick="resetVacEmpFilters()">
                         Limpiar filtros
                     </button>
@@ -179,6 +186,7 @@
                                 data-nombre="{{ $emp['nombre'] }}"
                                 data-razon="{{ $emp['razon_social'] }}"
                                 data-sucursal="{{ $emp['sucursal'] }}"
+                                data-tipo-pago="{{ $emp['tipo_pago'] }}"
                                 data-departamento="{{ $emp['departamento'] }}"
                                 data-subdepartamento="{{ $emp['subdepartamento'] }}"
                                 data-puesto="{{ $emp['puesto'] }}"
@@ -192,6 +200,7 @@
                                 <td>
                                     <div class="font-semibold" style="color: var(--primary); display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem;">
                                         <span>{{ $emp['nombre'] }}</span>
+                                        @include('partials.badge-tipo-pago', ['tipo' => $emp['tipo_pago'] ?? null])
                                         @if($emp['en_vacaciones_hoy'])
                                             <span class="badge-hoy">En vacaciones hoy</span>
                                         @endif
@@ -585,10 +594,10 @@
             <div class="form-group-modal">
                 <label for="nv-emp-filter">Buscar y Seleccionar Empleado:</label>
                 <input type="text" id="nv-emp-filter" class="form-control-modal" placeholder="Escribe # EMP o nombre para filtrar..." oninput="filterEmpDropdown()">
-                <select id="nv-emp-select" class="form-control-modal" style="margin-top: 0.35rem;" onchange="onEmpSelected()">
+                <select id="nv-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;" onchange="onEmpSelected()">
                     <option value="">-- Selecciona un empleado --</option>
                     @foreach($empleadosActivos as $emp)
-                        <option value="{{ $emp['n_empleado'] }}">
+                        <option value="{{ $emp['n_empleado'] }}" data-tipo-pago="{{ $emp['tipo_pago'] }}">
                             #{{ $emp['n_empleado'] }} — {{ $emp['nombre'] }} (Disp: {{ $emp['disponibles'] }} días)
                         </option>
                     @endforeach
@@ -1671,7 +1680,7 @@
     }
 
     function resetVacEmpFilters() {
-        ['vacEmpSearch', 'vacEmpSucursalFilter', 'vacEmpDeptoFilter', 'vacEmpSubdeptoFilter', 'vacEmpPuestoFilter'].forEach(id => {
+        ['vacEmpSearch', 'vacEmpSucursalFilter', 'vacEmpDeptoFilter', 'vacEmpSubdeptoFilter', 'vacEmpPuestoFilter', 'vacEmpTipoPagoFilter'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.value = '';
         });
@@ -1685,6 +1694,7 @@
         const depto = document.getElementById('vacEmpDeptoFilter')?.value || '';
         const subdepto = document.getElementById('vacEmpSubdeptoFilter')?.value || '';
         const puesto = document.getElementById('vacEmpPuestoFilter')?.value || '';
+        const tipoPago = document.getElementById('vacEmpTipoPagoFilter')?.value || '';
         const rows = Array.from(document.querySelectorAll('#vacEmpleadosTable tbody tr.vac-emp-row'));
         const infoEl = document.getElementById('vacEmpPageInfo');
         const prevBtn = document.getElementById('vacEmpPrevBtn');
@@ -1702,6 +1712,7 @@
             if (depto && row.getAttribute('data-departamento') !== depto) return false;
             if (subdepto && row.getAttribute('data-subdepartamento') !== subdepto) return false;
             if (puesto && row.getAttribute('data-puesto') !== puesto) return false;
+            if (tipoPago && row.getAttribute('data-tipo-pago') !== tipoPago) return false;
             if (search && !(row.textContent || '').toLowerCase().includes(search)) return false;
             return true;
         });
@@ -1906,6 +1917,7 @@
             if (q === '' || label.toLowerCase().includes(q) || (emp.sucursal || '').toLowerCase().includes(q)) {
                 const opt = document.createElement('option');
                 opt.value = emp.n_empleado;
+                opt.dataset.tipoPago = emp.tipo_pago || ''; // conservar tipo de pago para el aviso Quincenal/Semanal (el buscador recrea las opciones)
                 opt.textContent = label;
                 select.appendChild(opt);
             }
@@ -1997,6 +2009,10 @@
 
         if (!nEmpleado) {
             Swal.fire({ icon: 'warning', title: 'Falta empleado', text: 'Selecciona un empleado para crear la solicitud.', confirmButtonText: 'Entendido' });
+            return;
+        }
+        // Candado por tipo de pago (12-15): avisa y detiene si la persona es de otro grupo
+        if (detenerPorTipoPago(document.getElementById('nv-emp-select').selectedOptions[0]?.dataset.tipoPago)) {
             return;
         }
         if (!fechaInicial || !fechaFinal || fechaFinal < fechaInicial) {
@@ -2476,12 +2492,14 @@
         const depto = document.getElementById('vacEmpDeptoFilter')?.value || '';
         const subdepto = document.getElementById('vacEmpSubdeptoFilter')?.value || '';
         const puesto = document.getElementById('vacEmpPuestoFilter')?.value || '';
+        const tipoPago = document.getElementById('vacEmpTipoPagoFilter')?.value || '';
 
         const rows = Array.from(document.querySelectorAll('#vacEmpleadosTable tbody tr.vac-emp-row')).filter(row => {
             if (sucursal && row.getAttribute('data-sucursal') !== sucursal) return false;
             if (depto && row.getAttribute('data-departamento') !== depto) return false;
             if (subdepto && row.getAttribute('data-subdepartamento') !== subdepto) return false;
             if (puesto && row.getAttribute('data-puesto') !== puesto) return false;
+            if (tipoPago && row.getAttribute('data-tipo-pago') !== tipoPago) return false;
             if (search && !(row.textContent || '').toLowerCase().includes(search)) return false;
             return true;
         });

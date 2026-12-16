@@ -87,7 +87,89 @@ class PuestoController extends Controller
             ->selectRaw('le.ID_Puesto, COUNT(*) as total')
             ->pluck('total', 'le.ID_Puesto');
 
-        return view('organigrama.index', compact('hierarchy', 'aCargo', 'conteoPuestos', 'sinJefe'));
+        // Cobertura de cada puesto: empleados actuales contra los estimados (módulo Estimados), pedido 12-15
+        $cobertura = $this->coberturaPuestos($puestosTodos, $conteoPuestos, $normalizar);
+
+        return view('organigrama.index', compact('hierarchy', 'aCargo', 'conteoPuestos', 'sinJefe', 'cobertura'));
+    }
+
+    /**
+     * Actuales contra estimados de cada puesto del organigrama (12-15).
+     * Los estimados (empleados_estimados) se capturan por Sucursal + Departamento + nombre de Puesto, SIN subdepartamento:
+     *   - El estimado de un puesto = SUMA de todas sus sucursales.
+     *   - El cruce se hace EN MySQL (como Reportes): su collation trata 'Logística' = 'LOGISTICA'.
+     *   - Si el mismo nombre de puesto está en varios subdepartamentos del mismo departamento (p. ej. CHOFER ALMACENISTA
+     *     en LOGISTICA, TALLER y TALLER ESI), el estimado no se puede repartir: cada cuadro muestra los actuales de
+     *     TODOS esos cuadros contra el estimado, y se avisa con quién lo comparte (decisión del usuario 12-15).
+     *
+     * Devuelve [puesto ID => ['actuales', 'aqui', 'estimados' (null = sin estimado), 'estado', 'compartido', 'texto']]
+     *   estado: 'cubierto' | 'faltan' | 'sobran' | 'sin' (sin estimado)
+     */
+    private function coberturaPuestos($puestosTodos, $conteoPuestos, callable $normalizar): array
+    {
+        // Estimados sumados por departamento + puesto (un renglón por par) y pegados a cada puesto por su ID
+        $estimadosSub = DB::table('empleados_estimados')
+            ->select('Departamento', 'Puesto')
+            ->selectRaw('SUM(Estimado_Empleados) as estimados')
+            ->groupBy('Departamento', 'Puesto');
+
+        $estimadosPorId = DB::table('puestos as pu')
+            ->joinSub($estimadosSub, 'est', function ($join) {
+                $join->on('est.Departamento', '=', 'pu.Departamento')
+                     ->on('est.Puesto', '=', 'pu.Nombre_Puesto');
+            })
+            ->pluck('est.estimados', 'pu.ID');
+
+        // Puestos con el mismo departamento + nombre (en distintos subdepartamentos) = un solo grupo
+        $grupos = [];
+        foreach ($puestosTodos as $puesto) {
+            $grupos[$normalizar($puesto->Departamento) . '|' . $normalizar($puesto->Nombre_Puesto)][] = $puesto;
+        }
+
+        $cobertura = [];
+        foreach ($grupos as $grupo) {
+            // Actuales del grupo completo (si no se repite, es solo el del propio puesto)
+            $actuales = 0;
+            foreach ($grupo as $puesto) {
+                $actuales += (int) ($conteoPuestos[$puesto->ID] ?? 0);
+            }
+
+            foreach ($grupo as $puesto) {
+                $aqui = (int) ($conteoPuestos[$puesto->ID] ?? 0);
+                $estimados = isset($estimadosPorId[$puesto->ID]) ? (int) $estimadosPorId[$puesto->ID] : null;
+
+                $estado = match (true) {
+                    $estimados === null => 'sin',
+                    $actuales === $estimados => 'cubierto',
+                    $actuales < $estimados => 'faltan',
+                    default => 'sobran',
+                };
+
+                // Con quién comparte el estimado (los otros subdepartamentos del grupo)
+                $compartido = [];
+                foreach ($grupo as $otro) {
+                    if ($otro->ID !== $puesto->ID) {
+                        $compartido[] = trim((string) $otro->SubDepartamento) ?: 'Sin subdepartamento';
+                    }
+                }
+
+                // Texto del tooltip (se ve al pasar el mouse)
+                $texto = match ($estado) {
+                    'sin' => 'Sin estimado capturado',
+                    'cubierto' => "{$actuales} de {$estimados} estimados · cubierto",
+                    'faltan' => "{$actuales} de {$estimados} estimados · faltan " . ($estimados - $actuales),
+                    'sobran' => "{$actuales} de {$estimados} estimados · sobran " . ($actuales - $estimados),
+                };
+                if ($compartido && $estado !== 'sin') {
+                    $texto .= "\nEstimado de todo " . trim((string) $puesto->Departamento) . ', compartido con '
+                        . implode(', ', $compartido) . ". Aquí: {$aqui} · en total: {$actuales}";
+                }
+
+                $cobertura[$puesto->ID] = compact('actuales', 'aqui', 'estimados', 'estado', 'compartido', 'texto');
+            }
+        }
+
+        return $cobertura;
     }
 
     /**
@@ -314,7 +396,69 @@ class PuestoController extends Controller
         return response()->json([
             'puesto' => $registro->Nombre_Puesto,
             'empleados' => $empleados,
+            // Actuales contra estimados por sucursal (12-15). Vacío si el puesto no tiene estimados
+            'cobertura' => $this->coberturaPorSucursal($registro),
         ]);
+    }
+
+    /**
+     * Actuales contra estimados por SUCURSAL de un puesto (para los nodos de sucursal al abrir el puesto).
+     * Mismo grupo que coberturaPuestos(): si el nombre del puesto se repite en otros subdepartamentos del
+     * departamento, los actuales cuentan a todos (el estimado es de todo el departamento).
+     * Devuelve [['sucursal', 'actuales', 'estimados' (null = esa sucursal no tiene estimado), 'estado'], ...]
+     */
+    private function coberturaPorSucursal(Puesto $registro): array
+    {
+        // Comparación en MySQL (collation): mismos puestos y estimados que en el árbol
+        $estimados = DB::table('empleados_estimados')
+            ->where('Departamento', $registro->Departamento)
+            ->where('Puesto', $registro->Nombre_Puesto)
+            ->groupBy('Sucursal')
+            ->selectRaw('Sucursal, SUM(Estimado_Empleados) as estimados')
+            ->get();
+
+        if ($estimados->isEmpty()) {
+            return []; // sin estimados: el puesto se ve como siempre
+        }
+
+        $idsGrupo = Puesto::where('Departamento', $registro->Departamento)
+            ->where('Nombre_Puesto', $registro->Nombre_Puesto)
+            ->pluck('ID');
+
+        // Mismo conteo que el contador del puesto (JOIN con personales, solo ACTIVOS)
+        $actuales = DB::table('laborales_empleado as le')
+            ->join('personales as p', 'p.N_Empleado', '=', 'le.N_Empleado')
+            ->whereIn('le.ID_Puesto', $idsGrupo)
+            ->where('le.Estatus', 'ACTIVO')
+            ->groupBy('le.Fisica')
+            ->selectRaw('le.Fisica, COUNT(*) as total')
+            ->get();
+
+        // Se juntan por nombre normalizado ('Querétaro' = 'QUERETARO'); el nombre que se ve es el de los empleados
+        $normalizar = fn ($texto) => Str::upper(Str::ascii(trim((string) $texto)));
+        $porSucursal = [];
+        foreach ($actuales as $fila) {
+            $nombre = trim((string) $fila->Fisica) ?: 'Sin sucursal';
+            $porSucursal[$normalizar($nombre)] = ['sucursal' => $nombre, 'actuales' => (int) $fila->total, 'estimados' => null];
+        }
+        foreach ($estimados as $fila) {
+            $nombre = trim((string) $fila->Sucursal) ?: 'Sin sucursal';
+            $porSucursal[$normalizar($nombre)] ??= ['sucursal' => $nombre, 'actuales' => 0, 'estimados' => null];
+            $porSucursal[$normalizar($nombre)]['estimados'] = (int) $fila->estimados;
+        }
+
+        foreach ($porSucursal as &$s) {
+            $s['estado'] = match (true) {
+                $s['estimados'] === null => 'sin',
+                $s['actuales'] === $s['estimados'] => 'cubierto',
+                $s['actuales'] < $s['estimados'] => 'faltan',
+                default => 'sobran',
+            };
+        }
+        unset($s);
+
+        ksort($porSucursal);
+        return array_values($porSucursal);
     }
 
     public function apiEmpleados(Request $request): JsonResponse

@@ -46,6 +46,11 @@ return [
         'vacaciones_aprobar'      => ['label' => 'Aprobar vacaciones',      'desc' => 'Aprobar o rechazar solicitudes de vacaciones (RH / Admin)'],
         'horas_extras_solicitar'  => ['label' => 'Solicitar horas extras',  'desc' => 'Registrar solicitudes de horas extras para empleados'],
         'horas_extras_aprobar'    => ['label' => 'Aprobar horas extras',    'desc' => 'Aprobar o rechazar solicitudes de horas extras (RH / Admin)'],
+        // Alcance por tipo de pago (12-15): en Vacaciones, Incapacidades, Incidencias, Horas Extras y Checadores
+        // todos VEN a todo el personal, pero solo pueden editar/avanzar el proceso del grupo prendido aquí.
+        // Empleados sin tipo de pago: solo roles con LOS DOS. Regla en Usuario::puedeGestionarEmpleado()
+        'personal_quincenal'      => ['label' => 'Editar personal Quincenal', 'desc' => 'Editar y avanzar procesos (vacaciones, incapacidades, asistencias y relojes) de empleados con pago Quincenal'],
+        'personal_semanal'        => ['label' => 'Editar personal Semanal',   'desc' => 'Editar y avanzar procesos (vacaciones, incapacidades, asistencias y relojes) de empleados con pago Semanal'],
         'prenomina_gestionar'     => ['label' => 'Gestionar prenóminas',    'desc' => 'Programar, editar y cerrar fechas de prenómina en el calendario'],
         'prenomina_participar'    => ['label' => 'Participar en prenóminas','desc' => 'Adjuntar documentos, comentar y notificar correcciones en prenóminas'],
     ],

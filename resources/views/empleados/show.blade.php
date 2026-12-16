@@ -385,6 +385,17 @@
         border-bottom: none;
     }
 
+    /* ----- Horas Extras (12-15): resumen como el modal del panel Horas Extras ----- */
+    .he-resumen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; margin-bottom: 1rem; padding: 0.9rem; border: 1px solid var(--border-color); border-radius: 10px; text-align: center; }
+    .he-resumen span { display: block; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.2rem; }
+    .he-resumen strong { font-size: 1rem; }
+    .he-estatus { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+    .he-aprobado { background-color: rgba(22, 163, 74, 0.12); color: var(--activo); }
+    .he-rechazado { background-color: rgba(220, 38, 38, 0.12); color: var(--baja); }
+    .he-pendiente { background-color: rgba(217, 119, 6, 0.12); color: #d97706; }
+    .he-detalle { font-size: 0.7rem; color: var(--text-muted); margin-top: 2px; }
+    @media (max-width: 640px) { .he-resumen { grid-template-columns: repeat(2, 1fr); } }
+
     .vacio-row {
         color: var(--text-muted);
         font-size: 0.85rem;
@@ -1354,6 +1365,72 @@
 
                 </div>
             </div>
+
+            {{-- Horas Extras (12-15): lo mismo que el modal "Historial de Horas Extras" del panel, pero aquí NO se
+                 registran: el botón lleva al panel. $horasExtras = null si no tiene permiso o no es de su gente --}}
+            @if(!is_null($horasExtras))
+                @php
+                    $heAprobadas = $horasExtras->where('Estatus', \App\Models\HoraExtra::ESTATUS_APROBADO);
+                    $dinero = fn ($monto) => '$' . number_format((float) $monto, 2);
+                @endphp
+                <div class="detail-card">
+                    <h2>Horas Extras</h2>
+                    <div class="he-resumen">
+                        <div><span>Registros</span><strong>{{ $horasExtras->count() }}</strong></div>
+                        <div><span>Horas aprobadas</span><strong style="color: #0284c7;">{{ round((float) $heAprobadas->sum('Horas'), 2) }} h</strong></div>
+                        <div><span>Importe aprobado</span><strong style="color: #0f766e;">{{ $dinero($heAprobadas->sum('Importe')) }}</strong></div>
+                        <div><span>Jefe directo</span><strong style="font-size: 0.85rem;">{{ $laboral->jefeDirecto->Nombre ?? 'Sin asignar' }}</strong></div>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="premium-table">
+                            <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Horas / Importe</th>
+                                    <th>Motivo</th>
+                                    <th>Estatus / Revisión</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($horasExtras as $he)
+                                    @php $estatusHe = strtoupper((string) ($he->Estatus ?: 'PENDIENTE')); @endphp
+                                    <tr>
+                                        <td style="white-space: nowrap; font-weight: 600;">{{ $he->Fecha ? \Carbon\Carbon::parse($he->Fecha)->format('d/m/Y') : '—' }}</td>
+                                        <td style="white-space: nowrap;">
+                                            {{ (float) $he->Horas }} hrs · <strong style="color: #0f766e;">{{ $dinero($he->Importe) }}</strong>
+                                            <div class="he-detalle">{{ $dinero($he->Costo_Hora) }}/hr</div>
+                                        </td>
+                                        <td style="font-size: 0.8rem;">{{ $he->Motivo ?: '—' }}</td>
+                                        <td>
+                                            {{-- Mismos estados que el modal del panel --}}
+                                            @if($estatusHe === 'APROBADO')
+                                                <span class="he-estatus he-aprobado">✓ Aprobado</span>
+                                                @if($he->Revisado_Nombre)<div class="he-detalle">RH: {{ $he->Revisado_Nombre }}</div>@endif
+                                            @elseif($estatusHe === 'RECHAZADO')
+                                                <span class="he-estatus he-rechazado">✕ Rechazado</span>
+                                                @if($he->Motivo_Rechazo)<div class="he-detalle" style="color: var(--baja); font-style: italic;">"{{ $he->Motivo_Rechazo }}"</div>@endif
+                                            @elseif($he->VoBo_Jefe_Fecha)
+                                                <span class="he-estatus he-pendiente">✓ Jefe OK · ⏳ RH</span>
+                                            @else
+                                                <span class="he-estatus he-pendiente">⏳ Pendiente</span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="4" class="vacio-row">Este empleado no tiene horas extras registradas.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                    {{-- En lugar de "Registrar Horas Extras": lleva al panel (la ruta exige el mismo permiso modules.horas_extras) --}}
+                    <div class="pagos-btn-row">
+                        <a href="{{ route('horas-extras.index') }}" class="btn-pago-doc">Ir al panel de Horas Extras</a>
+                    </div>
+                </div>
+            @endif
 
             {{-- Historial de cambios --}}
             <div class="detail-card">

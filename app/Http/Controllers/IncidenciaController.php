@@ -13,6 +13,7 @@ use App\Models\HistorialCambio;
 use App\Models\Checador;
 use App\Services\HikCentralService;
 use App\Support\AsistenciaHelper;
+use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -27,6 +28,8 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 
 class IncidenciaController extends Controller
 {
+    use ValidaTipoPago;
+
     public function __construct(
         private readonly HikCentralService $hikCentral
     ) {
@@ -750,6 +753,7 @@ class IncidenciaController extends Controller
             ->select([
                 'personales.N_Empleado',
                 'laborales_empleado.Horario',
+                'laborales_empleado.Tipo_Pago', // candado por tipo de pago (12-15)
             ])
             ->get();
 
@@ -853,6 +857,11 @@ class IncidenciaController extends Controller
         }
 
         $puedeGuardar = (bool) auth()->user()?->can('actions.incidencias_editar');
+        // Candado por tipo de pago (12-15): se muestra la matriz de todos, pero solo se GUARDA lo de su grupo.
+        // El día se marca como "ya sincronizado" (caché) solo si guardó a TODOS (rol con los dos tipos);
+        // si no, otro usuario que sincronice después no guardaría al otro grupo.
+        $usuarioSync = auth()->user();
+        $guardaTodos = $puedeGuardar && count($usuarioSync?->tiposPagoPermitidos() ?? []) === 2;
         $diasLaboralesMap = AsistenciaHelper::cargarMapaDiasLaborales();
         $savedCount = 0;
         $cells = [];
@@ -935,7 +944,7 @@ class IncidenciaController extends Controller
                     continue;
                 }
 
-                if ($puedeGuardar) {
+                if ($puedeGuardar && $usuarioSync->puedeGestionarTipoPago($emp->Tipo_Pago ?? null)) {
                     if (!$existing) {
                         Incidencia::create([
                             'N_Empleado' => $nEmp,
@@ -985,8 +994,8 @@ class IncidenciaController extends Controller
             }
         }
 
-        // Marcar días pasados como sincronizados en caché (12 h) si se persistió en BD
-        if ($puedeGuardar) {
+        // Marcar días pasados como sincronizados en caché (12 h) si se persistió en BD (de todos los grupos)
+        if ($guardaTodos) {
             foreach ($datesToSync as $dStr) {
                 if ($dStr < $todayStr) {
                     Cache::put("hikcentral.matrix_synced.{$dStr}", true, now()->addHours(12));
@@ -1021,6 +1030,12 @@ class IncidenciaController extends Controller
         $registros = $request->input('registros');
         $guardados = 0;
 
+        // Candado por tipo de pago (12-15): este guardado es automático, así que NO se detiene todo el lote:
+        // solo se brincan los empleados de un grupo que su rol no puede editar. Tipos de pago en 1 consulta
+        $usuario = auth()->user();
+        $tiposPorEmpleado = LaboralEmpleado::whereIn('N_Empleado', collect($registros)->pluck('n_empleado')->filter()->all())
+            ->pluck('Tipo_Pago', 'N_Empleado');
+
         foreach ($registros as $item) {
             $nEmp = $item['n_empleado'] ?? null;
             $sugiere = $item['sugiere_incidencia'] ?? null;
@@ -1030,6 +1045,10 @@ class IncidenciaController extends Controller
 
             if (!$nEmp)
                 continue;
+
+            if (!$usuario?->puedeGestionarTipoPago($tiposPorEmpleado[$nEmp] ?? null)) {
+                continue;
+            }
 
             // Nunca auto-guardar incidencias para empleados que no están registrados en HikCentral
             if (array_key_exists('encontrado_en_hikcentral', $item) && $item['encontrado_en_hikcentral'] === false) {
@@ -1125,6 +1144,11 @@ class IncidenciaController extends Controller
         $nEmpleado = (int) $validated['n_empleado'];
         $fecha     = $validated['fecha'];
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($nEmpleado)) {
+            return $bloqueo;
+        }
+
         $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
         if ($empleadosPermitidos !== null && !in_array($nEmpleado, $empleadosPermitidos, true)) {
             return response()->json([
@@ -1187,6 +1211,11 @@ class IncidenciaController extends Controller
             return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($solicitud->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($solicitud->Estatus !== SolicitudIncidencia::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -1243,6 +1272,11 @@ class IncidenciaController extends Controller
             return response()->json(['success' => false, 'error' => 'Solicitud no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($solicitud->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($solicitud->Estatus !== SolicitudIncidencia::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -1281,6 +1315,11 @@ class IncidenciaController extends Controller
 
         $nEmpleado = (int) $validated['n_empleado'];
         $fecha     = $validated['fecha'];
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($nEmpleado)) {
+            return $bloqueo;
+        }
         $tipo      = $validated['tipo_incidencia'];
         $justif    = trim((string) ($validated['justificacion'] ?? ''));
 
@@ -1325,6 +1364,11 @@ class IncidenciaController extends Controller
 
         if (!$incidencia) {
             return response()->json(['success' => false, 'error' => 'Incidencia no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($incidencia->N_Empleado)) {
+            return $bloqueo;
         }
 
         $incidencia->update([
@@ -1558,6 +1602,16 @@ class IncidenciaController extends Controller
         $startDate = $request->input('start_date', $defaultStart->toDateString());
         $endDate   = $request->input('end_date', $defaultEnd->toDateString());
         $tipoPago  = trim((string) $request->input('tipo_pago', 'Semanal'));
+
+        // Candado por tipo de pago (12-15): la prenómina es parte del proceso de nómina → solo de su grupo.
+        // "Todos" solo con los dos permisos (incluye a los que no tienen tipo de pago capturado)
+        $usuarioPn = auth()->user();
+        $todosPn = $tipoPago === '' || strcasecmp($tipoPago, 'Todos') === 0;
+        if ($todosPn ? count($usuarioPn?->tiposPagoPermitidos() ?? []) !== 2 : !$usuarioPn?->puedeGestionarTipoPago($tipoPago)) {
+            abort(403, $todosPn
+                ? 'Para exportar la prenómina de "Todos" tu rol necesita permiso de personal Quincenal y Semanal.'
+                : ($usuarioPn?->avisoParaTipoPago($tipoPago) ?? 'Sin permiso.'));
+        }
         $sucursal  = trim((string) $request->input('sucursal', ''));
         $depto     = trim((string) $request->input('departamento', ''));
 

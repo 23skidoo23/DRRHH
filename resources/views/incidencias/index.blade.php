@@ -800,10 +800,14 @@
                     </div>
                     <div class="form-group-modal">
                         <label for="pn-tipo-pago">Tipo de Pago:</label>
+                        {{-- Candado por tipo de pago (12-15): solo los grupos que su rol puede gestionar;
+                             "Todos" solo con los dos (el servidor revisa lo mismo) --}}
+                        @php $tiposPn = auth()->user()?->tiposPagoPermitidos() ?? []; @endphp
                         <select id="pn-tipo-pago" name="tipo_pago" class="form-control-modal">
-                            <option value="Semanal" selected>Semanal</option>
-                            <option value="Quincenal">Quincenal</option>
-                            <option value="Todos">Todos</option>
+                            @if(in_array('Semanal', $tiposPn, true))<option value="Semanal" selected>Semanal</option>@endif
+                            @if(in_array('Quincenal', $tiposPn, true))<option value="Quincenal">Quincenal</option>@endif
+                            @if(count($tiposPn) === 2)<option value="Todos">Todos</option>@endif
+                            @if(count($tiposPn) === 0)<option value="" disabled selected>Tu rol no puede exportar prenómina (sin permiso Quincenal/Semanal)</option>@endif
                         </select>
                     </div>
                 </div>

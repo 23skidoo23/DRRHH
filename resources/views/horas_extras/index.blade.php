@@ -201,6 +201,7 @@
                                 <td>
                                     <div class="font-semibold" style="color: var(--primary); display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem;">
                                         <span>{{ $emp['nombre'] }}</span>
+                                        @include('partials.badge-tipo-pago', ['tipo' => $emp['tipo_pago'] ?? null])
                                         @if(($emp['pendientes_jefe'] ?? 0) > 0)
                                             <span class="badge-emp-pend-jefe"
                                                   onclick="event.stopPropagation(); irASolicitudesHeEmpleado('{{ $emp['n_empleado'] }}')"
@@ -562,10 +563,10 @@
             <div class="form-group-modal">
                 <label for="nhe-emp-filter">Buscar y Seleccionar Empleado:</label>
                 <input type="text" id="nhe-emp-filter" class="form-control-modal" placeholder="Escribe # EMP o nombre para filtrar..." oninput="filterHeEmpDropdown()">
-                <select id="nhe-emp-select" class="form-control-modal" style="margin-top: 0.35rem;">
+                <select id="nhe-emp-select" data-tipo-pago-check class="form-control-modal" style="margin-top: 0.35rem;">
                     <option value="">-- Selecciona un empleado --</option>
                     @foreach($empleadosActivos as $emp)
-                        <option value="{{ $emp['n_empleado'] }}">
+                        <option value="{{ $emp['n_empleado'] }}" data-tipo-pago="{{ $emp['tipo_pago'] }}">
                             #{{ $emp['n_empleado'] }} — {{ $emp['nombre'] }} ({{ $emp['sucursal'] }})
                         </option>
                     @endforeach
@@ -1145,6 +1146,7 @@
             if (q === '' || label.toLowerCase().includes(q)) {
                 const opt = document.createElement('option');
                 opt.value = emp.n_empleado;
+                opt.dataset.tipoPago = emp.tipo_pago || ''; // conservar tipo de pago para el aviso Quincenal/Semanal (el buscador recrea las opciones)
                 opt.textContent = label;
                 select.appendChild(opt);
             }
@@ -1168,6 +1170,10 @@
 
         if (!nEmp) {
             Swal.fire({ icon: 'warning', title: 'Falta empleado', text: 'Selecciona un empleado.', confirmButtonText: 'Entendido' });
+            return;
+        }
+        // Candado por tipo de pago (12-15): avisa y detiene si la persona es de otro grupo
+        if (detenerPorTipoPago(document.getElementById('nhe-emp-select').selectedOptions[0]?.dataset.tipoPago)) {
             return;
         }
         if (!fecha) {

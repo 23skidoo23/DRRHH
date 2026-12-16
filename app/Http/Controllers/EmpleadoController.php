@@ -7,6 +7,7 @@ use App\Models\DocumentoBaja;
 use App\Models\DocumentoGenerado;
 use App\Models\DocumentoImss;
 use App\Models\FechaLaboral;
+use App\Models\HoraExtra;
 use App\Models\Incapacidad;
 use App\Models\LaboralEmpleado;
 use App\Models\PagoMensual;
@@ -116,6 +117,21 @@ class EmpleadoController extends Controller
         // Orden por ID: el legacy (Resumen_incapacidad.php) no usa ORDER BY y MySQL regresa en orden de inserción
         $incapacidades = Incapacidad::where('N_Empleado', $n_empleado)->orderBy('ID')->get();
         $documentosGenerados = DocumentoGenerado::where('N_Empleado', $n_empleado)->orderByDesc('Fecha_Subida')->get();
+
+        // Horas extras del empleado (12-15): mismo contenido que el modal de historial del panel Horas Extras.
+        // Solo con el permiso del módulo y con la MISMA regla que HoraExtraController::historialEmpleado:
+        // quien no ve a todo el personal (p. ej. un jefe) solo ve las de su gente. null = no se muestra la tarjeta.
+        $horasExtras = null;
+        $usuario = auth()->user();
+        if ($usuario?->can('modules.horas_extras')) {
+            $permitidos = $usuario->empleadosACargoIds();
+            if ($permitidos === null || in_array((int) $n_empleado, $permitidos, true)) {
+                $horasExtras = HoraExtra::where('N_Empleado', $n_empleado)
+                    ->orderByDesc('Fecha')
+                    ->orderByDesc('id')
+                    ->get();
+            }
+        }
         $historial = $empleado->historialCambios()->orderByDesc('Fecha_Hora')->get();
         // Orden por ID: el legacy (Manejo_De_Documentos.php) no usa ORDER BY y MySQL los regresa en orden de inserción
         $contratos = \App\Models\Contrato::where('N_Empleado', $n_empleado)->orderBy('ID')->get();
@@ -152,6 +168,7 @@ class EmpleadoController extends Controller
             'pagos',
             'vacacionesHistorial',
             'incapacidades',
+            'horasExtras',
             'responsable',
             'documentosGenerados',
             'historial',
