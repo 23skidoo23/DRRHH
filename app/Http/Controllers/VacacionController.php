@@ -620,4 +620,68 @@ class VacacionController extends Controller
             'historial' => $historial,
         ]);
     }
+
+    /**
+     * Permite a RH / Admin ajustar manualmente los Días Iniciales y Días Disponibles de vacaciones de un empleado,
+     * dejando registro auditable en el Historial de Cambios.
+     */
+    public function ajustarDias(Request $request, int $nEmpleado): JsonResponse
+    {
+        if ($bloqueo = $this->bloqueoTipoPago($nEmpleado)) {
+            return $bloqueo;
+        }
+
+        $validated = $request->validate([
+            'dias_iniciales'   => ['required', 'integer', 'min:0', 'max:365'],
+            'dias_disponibles' => ['required', 'integer', 'min:-365', 'max:365'],
+            'motivo'           => ['required', 'string', 'min:4', 'max:500'],
+        ], [
+            'dias_iniciales.required'   => 'Ingresa los días iniciales.',
+            'dias_iniciales.min'        => 'Los días iniciales no pueden ser negativos.',
+            'dias_disponibles.required' => 'Ingresa los días disponibles.',
+            'motivo.required'           => 'Indica el motivo del ajuste.',
+            'motivo.min'                => 'El motivo debe tener al menos 4 caracteres.',
+        ]);
+
+        $laboral = LaboralEmpleado::where('N_Empleado', $nEmpleado)->first();
+        if (!$laboral) {
+            return response()->json([
+                'success' => false,
+                'error'   => "No se encontraron datos laborales para el empleado #{$nEmpleado}.",
+            ], 404);
+        }
+
+        $iniAntes  = (int) ($laboral->Dias_Vacaciones_Iniciales ?? 0);
+        $dispAntes = (int) ($laboral->Dias_Vacaciones_Disponibles ?? 0);
+        $iniNuevo  = (int) $validated['dias_iniciales'];
+        $dispNuevo = (int) $validated['dias_disponibles'];
+        $motivo    = trim($validated['motivo']);
+
+        if ($iniAntes === $iniNuevo && $dispAntes === $dispNuevo) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'No hay cambios en los días capturados respecto al saldo actual.',
+            ], 422);
+        }
+
+        $laboral->update([
+            'Dias_Vacaciones_Iniciales'   => $iniNuevo,
+            'Dias_Vacaciones_Disponibles' => $dispNuevo,
+        ]);
+
+        $user = auth()->user();
+        HistorialCambio::create([
+            'Usuario_ID' => $user?->ID,
+            'N_Empleado' => $nEmpleado,
+            'Cambio'     => "Ajuste manual de vacaciones: Iniciales {$iniAntes} → {$iniNuevo}, Disponibles {$dispAntes} → {$dispNuevo}. Motivo: {$motivo}",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
+        return response()->json([
+            'success'          => true,
+            'dias_iniciales'   => $iniNuevo,
+            'dias_disponibles' => $dispNuevo,
+            'message'          => "Días de vacaciones actualizados (Iniciales: {$iniNuevo}, Disponibles: {$dispNuevo}).",
+        ]);
+    }
 }

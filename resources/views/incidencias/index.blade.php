@@ -193,6 +193,7 @@
                     <span class="legend-item"><span class="matrix-badge m-vacacion">V</span> Vacaciones (VAC)</span>
                     <span class="legend-item"><span class="matrix-badge m-incapacity">I</span> Incapacidad</span>
                     <span class="legend-item"><span class="matrix-badge m-descanso">D</span> Descanso</span>
+                    <span class="legend-item"><span class="matrix-badge m-baja">B</span> Baja</span>
                     <span class="legend-item"><span class="matrix-badge m-rh-code">PCS</span> Permiso c/ goce</span>
                     <span class="legend-item"><span class="matrix-badge m-rh-code">PSS</span> Permiso s/ goce</span>
                     <span class="legend-item"><span class="matrix-badge m-rh-code">SUSP</span> Suspensión</span>
@@ -243,9 +244,21 @@
                     </thead>
                     <tbody>
                         @forelse($matrixGrid as $row)
-                            <tr data-emp="{{ $row['n_empleado'] }}">
+                            <tr data-emp="{{ $row['n_empleado'] }}" class="{{ !empty($row['es_baja']) ? 'matrix-row-baja' : '' }}">
                                 <td class="sticky-col first-cell font-semibold">{{ $row['n_empleado'] }}</td>
-                                <td class="sticky-col second-cell font-semibold text-main">{{ $row['nombre'] }}</td>
+                                <td class="sticky-col second-cell font-semibold text-main">
+                                    <div>
+                                        {{ $row['nombre'] }}
+                                        @if(!empty($row['es_baja']))
+                                            <span class="badge-emp-baja" title="Empleado dado de baja{{ !empty($row['fecha_baja_fmt']) ? ' el ' . $row['fecha_baja_fmt'] : '' }}">
+                                                BAJA{{ !empty($row['fecha_baja_fmt']) ? ' · ' . $row['fecha_baja_fmt'] : '' }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                    @if(!empty($row['es_baja']))
+                                        <div class="baja-last-punch">Últ. checada: {{ $row['ultima_checada_texto'] ?: 'Sin checada' }}</div>
+                                    @endif
+                                </td>
                                 <td>{{ $row['razon_social'] }}</td>
                                 <td>{{ $row['sucursal'] }}</td>
                                 <td style="font-size: 0.8rem; white-space: nowrap;">{{ $row['horario'] }}</td>
@@ -303,6 +316,8 @@
                                             <span class="matrix-badge m-incapacity" title="Incapacidad">I</span>
                                         @elseif($code === 'D')
                                             <span class="matrix-badge m-descanso" title="Día de descanso">D</span>
+                                        @elseif($code === 'B')
+                                            <span class="matrix-badge m-baja" title="Baja del empleado">B</span>
                                         @elseif(in_array($code, ['PCS', 'PSS', 'SUSP', 'FEST', 'INC INT'], true))
                                             <span class="matrix-badge m-rh-code" title="{{ $code }}">{{ $code === 'INC INT' ? 'INC' : $code }}</span>
                                         @endif
@@ -942,6 +957,19 @@
     .m-vacacion { background-color: #dbeafe; color: #2563eb; border: 1px solid rgba(37, 99, 235, 0.2); }
     .m-incapacity { background-color: #f3e8ff; color: #9333ea; border: 1px solid rgba(147, 51, 234, 0.2); }
     .m-descanso { background-color: var(--bg-page); color: var(--text-muted); border: 1px solid var(--border-color); opacity: 0.6; }
+    .m-baja { background-color: #ffe4e6; color: #be123c; border: 1px solid #fda4af; }
+    tr.matrix-row-baja td { background-color: rgba(244, 63, 94, 0.055) !important; }
+    tr.matrix-row-baja td.sticky-col { background-color: #fff1f2 !important; }
+    [data-theme="dark"] tr.matrix-row-baja td { background-color: rgba(244, 63, 94, 0.12) !important; }
+    [data-theme="dark"] tr.matrix-row-baja td.sticky-col { background-color: #2b1822 !important; }
+    .badge-emp-baja {
+        display: inline-flex; align-items: center; margin-left: 5px; padding: 0.1rem 0.42rem;
+        border-radius: 9999px; font-size: 0.64rem; font-weight: 800;
+        background-color: #ffe4e6; color: #be123c; border: 1px solid #fda4af; vertical-align: middle;
+    }
+    [data-theme="dark"] .badge-emp-baja { background-color: rgba(244, 63, 94, 0.25); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }
+    .baja-last-punch { font-size: 0.68rem; font-weight: 600; color: #be123c; margin-top: 2px; }
+    [data-theme="dark"] .baja-last-punch { color: #fda4af; }
     .m-rh-code {
         background-color: #ede9fe;
         color: #5b21b6;
@@ -2063,7 +2091,7 @@
         // Filtrar por búsqueda (N_Emp y Nombre Completo) + filtro "Solo en HikCentral"
         const onlyHik = document.getElementById('matrixOnlyHikToggle')?.checked && window.hikMatchedEmpSet;
         const matches = allRows.filter(row => {
-            if (onlyHik) {
+            if (onlyHik && !row.classList.contains('matrix-row-baja')) {
                 const empNum = row.getAttribute('data-emp') || '';
                 if (!window.hikMatchedEmpSet.has(empNum)) {
                     return false;
@@ -2807,6 +2835,7 @@
             case 'V': return '<span class="matrix-badge m-vacacion" title="Vacaciones">V</span>';
             case 'I': return '<span class="matrix-badge m-incapacity" title="Incapacidad">I</span>';
             case 'D': return '<span class="matrix-badge m-descanso" title="Día de descanso">D</span>';
+            case 'B': return '<span class="matrix-badge m-baja" title="Baja del empleado">B</span>';
             default: return '';
         }
     }

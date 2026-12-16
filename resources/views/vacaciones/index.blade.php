@@ -237,13 +237,22 @@
                                     </span>
                                 </td>
                                 <td style="white-space: nowrap;">
-                                    @can('actions.vacaciones_solicitar')
-                                        <button type="button" class="btn-solicitar-row" onclick="event.stopPropagation(); openNewVacacionModal({{ $emp['n_empleado'] }})">
-                                            + Solicitar
-                                        </button>
-                                    @else
-                                        <span style="color: var(--text-muted);">—</span>
-                                    @endcan
+                                    <div style="display: inline-flex; align-items: center; gap: 0.35rem;">
+                                        @can('actions.vacaciones_solicitar')
+                                            <button type="button" class="btn-solicitar-row" onclick="event.stopPropagation(); openNewVacacionModal({{ $emp['n_empleado'] }})">
+                                                + Solicitar
+                                            </button>
+                                        @endcan
+                                        @can('actions.vacaciones_aprobar')
+                                            <button type="button" class="btn-ajustar-dias-row" onclick="event.stopPropagation(); openAjustarDiasModal({{ $emp['n_empleado'] }})" title="Modificar días iniciales y disponibles">
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                                                Ajustar
+                                            </button>
+                                        @endcan
+                                        @if(!auth()->user()->can('actions.vacaciones_solicitar') && !auth()->user()->can('actions.vacaciones_aprobar'))
+                                            <span style="color: var(--text-muted);">—</span>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty
@@ -711,10 +720,16 @@
             </div>
         </div>
         <div class="modal-footer" style="justify-content: space-between;">
-            <div>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
                 @can('actions.vacaciones_solicitar')
                     <button type="button" class="btn-primary-action" id="eh-btn-solicitar" onclick="solicitarDesdeHistorial()" style="padding: 0.48rem 0.95rem; font-size: 0.82rem;">
                         + Nueva Solicitud
+                    </button>
+                @endcan
+                @can('actions.vacaciones_aprobar')
+                    <button type="button" class="btn-secondary" onclick="ajustarDiasDesdeHistorial()" style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.46rem 0.85rem; font-size: 0.82rem;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                        Ajustar Días
                     </button>
                 @endcan
             </div>
@@ -722,6 +737,54 @@
         </div>
     </div>
 </div>
+
+@can('actions.vacaciones_aprobar')
+<!-- MODAL: AJUSTAR DÍAS DE VACACIONES (INICIALES Y DISPONIBLES) -->
+<div id="ajustarDiasModal" class="modal-overlay hidden" onclick="if (event.target === this) closeAjustarDiasModal()">
+    <div class="modal-content card animate-fade-in" style="max-width: 480px;">
+        <div class="modal-header">
+            <div>
+                <h4 style="margin: 0;">Ajustar Días de Vacaciones</h4>
+                <div id="ad-emp-label" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">—</div>
+            </div>
+            <button type="button" class="btn-close-modal" onclick="closeAjustarDiasModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="ad-n-emp">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; background: var(--bg-page); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.65rem 0.85rem; text-align: center;">
+                <div>
+                    <span style="display: block; font-size: 0.68rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Iniciales actuales</span>
+                    <strong id="ad-cur-ini" style="font-size: 1.05rem;">0</strong>
+                </div>
+                <div>
+                    <span style="display: block; font-size: 0.68rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Disponibles actuales</span>
+                    <strong id="ad-cur-disp" style="font-size: 1.05rem; color: var(--primary);">0</strong>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+                <div class="form-group-modal">
+                    <label for="ad-new-ini">Días Iniciales (que le corresponden):</label>
+                    <input type="number" id="ad-new-ini" class="form-control-modal" min="0" max="365" step="1">
+                </div>
+                <div class="form-group-modal">
+                    <label for="ad-new-disp">Días Disponibles (que le quedan):</label>
+                    <input type="number" id="ad-new-disp" class="form-control-modal" min="-365" max="365" step="1">
+                </div>
+            </div>
+
+            <div class="form-group-modal">
+                <label for="ad-motivo">Motivo del ajuste (obligatorio — queda en bitácora):</label>
+                <textarea id="ad-motivo" rows="3" class="form-control-modal" placeholder="Ej. Corrección por aniversario laboral, días adelantados o convenio especial..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" onclick="closeAjustarDiasModal()">Cancelar</button>
+            <button type="button" class="btn-primary-action" onclick="submitAjustarDias(this)">Guardar Ajuste</button>
+        </div>
+    </div>
+</div>
+@endcan
 
 <!-- MODAL: RECHAZAR SOLICITUD DE VACACIONES (Jefe Directo o RH/Admin) -->
 <div id="rejectVacModal" class="modal-overlay hidden">
@@ -753,6 +816,24 @@
         display: flex;
         flex-direction: column;
         gap: 1.25rem;
+    }
+
+    .btn-ajustar-dias-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        background-color: var(--bg-page);
+        color: var(--text-main);
+        border: 1px solid var(--border-color);
+        border-radius: 7px;
+        padding: 0.34rem 0.65rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .btn-ajustar-dias-row:hover {
+        border-color: var(--primary);
+        color: var(--primary);
     }
 
     .vac-header-card {
@@ -1881,6 +1962,89 @@
         const empId = currentHistEmpId;
         closeEmpHistorialModal();
         if (empId) openNewVacacionModal(empId);
+    }
+
+    function ajustarDiasDesdeHistorial() {
+        const empId = currentHistEmpId;
+        closeEmpHistorialModal();
+        if (empId) openAjustarDiasModal(empId);
+    }
+
+    function openAjustarDiasModal(nEmp) {
+        const emp = EMPLEADOS_MAP[String(nEmp)];
+        if (!emp) return;
+        document.getElementById('ad-n-emp').value = emp.n_empleado;
+        document.getElementById('ad-emp-label').textContent = `#${emp.n_empleado} — ${emp.nombre} (${emp.sucursal})`;
+        document.getElementById('ad-cur-ini').textContent = `${emp.iniciales} días`;
+        document.getElementById('ad-cur-disp').textContent = `${emp.disponibles} días`;
+        document.getElementById('ad-new-ini').value = emp.iniciales;
+        document.getElementById('ad-new-disp').value = emp.disponibles;
+        document.getElementById('ad-motivo').value = '';
+        document.getElementById('ajustarDiasModal')?.classList.remove('hidden');
+    }
+
+    function closeAjustarDiasModal() {
+        document.getElementById('ajustarDiasModal')?.classList.add('hidden');
+    }
+
+    async function submitAjustarDias(btnEl) {
+        const nEmp = document.getElementById('ad-n-emp').value;
+        const emp = EMPLEADOS_MAP[String(nEmp)];
+        const iniNuevo = parseInt(document.getElementById('ad-new-ini').value, 10);
+        const dispNuevo = parseInt(document.getElementById('ad-new-disp').value, 10);
+        const motivo = document.getElementById('ad-motivo').value.trim();
+
+        if (isNaN(iniNuevo) || iniNuevo < 0 || iniNuevo > 365) {
+            Swal.fire({ icon: 'warning', title: 'Dato inválido', text: 'Los días iniciales deben estar entre 0 y 365.', confirmButtonText: 'Entendido' });
+            return;
+        }
+        if (isNaN(dispNuevo) || dispNuevo < -365 || dispNuevo > 365) {
+            Swal.fire({ icon: 'warning', title: 'Dato inválido', text: 'Los días disponibles deben estar entre -365 y 365.', confirmButtonText: 'Entendido' });
+            return;
+        }
+        if (motivo.length < 4) {
+            Swal.fire({ icon: 'warning', title: 'Falta motivo', text: 'Ingresa el motivo del ajuste (mínimo 4 caracteres).', confirmButtonText: 'Entendido' });
+            return;
+        }
+
+        const c = await Swal.fire({
+            icon: 'question',
+            title: '¿Confirmar ajuste de días?',
+            html: `Empleado <strong>#${escapeHtml(nEmp)} — ${escapeHtml(emp?.nombre || '')}</strong><br>` +
+                  `Iniciales: <strong>${emp?.iniciales ?? 0}</strong> → <strong>${iniNuevo}</strong><br>` +
+                  `Disponibles: <strong>${emp?.disponibles ?? 0}</strong> → <strong>${dispNuevo}</strong>`,
+            showCancelButton: true,
+            confirmButtonText: 'Sí, guardar ajuste',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#2563eb',
+            cancelButtonColor: '#64748b'
+        });
+        if (!c.isConfirmed) return;
+
+        btnEl.disabled = true;
+        try {
+            const resp = await fetch(`/vacaciones/empleado/${nEmp}/dias`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({
+                    dias_iniciales: iniNuevo,
+                    dias_disponibles: dispNuevo,
+                    motivo
+                })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) {
+                const msg = data.error || (data.errors ? Object.values(data.errors).flat()[0] : null) || 'No se pudo guardar el ajuste.';
+                throw new Error(msg);
+            }
+
+            closeAjustarDiasModal();
+            await Swal.fire({ icon: 'success', title: 'Saldo actualizado', text: data.message, confirmButtonText: 'Aceptar', confirmButtonColor: '#2563eb' });
+            location.reload();
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message, confirmButtonText: 'Entendido' });
+            btnEl.disabled = false;
+        }
     }
 
     // --- MODAL NUEVA SOLICITUD ---

@@ -17,6 +17,7 @@ use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -240,9 +241,35 @@ class PrenominaController extends Controller
             ];
         }
 
+        $bajasEnPeriodoIds = DB::table('laborales_empleado as le')
+            ->where('le.Estatus', 'BAJA')
+            ->where(function ($q) use ($startStr, $endStr) {
+                $q->whereExists(function ($sub) use ($startStr) {
+                    $sub->select(DB::raw(1))
+                        ->from('fechas_laborales as fl')
+                        ->whereColumn('fl.N_Empleado', 'le.N_Empleado')
+                        ->whereNotNull('fl.Fecha_Egreso')
+                        ->where('fl.Fecha_Egreso', '>=', $startStr);
+                })->orWhereExists(function ($sub) use ($startStr, $endStr) {
+                    $sub->select(DB::raw(1))
+                        ->from('incidencias as inc')
+                        ->whereColumn('inc.N_Empleado', 'le.N_Empleado')
+                        ->where('inc.Incidencia_Activa', 1)
+                        ->whereBetween('inc.Fecha', [$startStr, $endStr]);
+                });
+            })
+            ->pluck('le.N_Empleado')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+
         $empQuery = Personal::join('laborales_empleado', 'personales.N_Empleado', '=', 'laborales_empleado.N_Empleado')
             ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
-            ->where('laborales_empleado.Estatus', 'ACTIVO')
+            ->where(function ($q) use ($bajasEnPeriodoIds) {
+                $q->where('laborales_empleado.Estatus', 'ACTIVO');
+                if (!empty($bajasEnPeriodoIds)) {
+                    $q->orWhereIn('personales.N_Empleado', $bajasEnPeriodoIds);
+                }
+            })
             ->where('personales.N_Empleado', '>', 0);
 
         $tipoPago = trim((string) $prenomina->Tipo_Pago);
@@ -253,6 +280,7 @@ class PrenominaController extends Controller
         $empleados = $empQuery->select([
             'personales.N_Empleado',
             'personales.Nombre_Completo',
+            'laborales_empleado.Estatus as Estatus_Laboral',
             'laborales_empleado.Fisica',
             'laborales_empleado.Nomeclatura',
             'laborales_empleado.Tipo_Pago',
@@ -260,6 +288,36 @@ class PrenominaController extends Controller
         ])
             ->orderBy('personales.Nombre_Completo')
             ->get();
+
+        $bajasFechaMap = [];
+        $ultChecadaBajaMap = [];
+        if (!empty($bajasEnPeriodoIds)) {
+            $bajasFechaMap = DB::table('fechas_laborales')
+                ->whereIn('N_Empleado', $bajasEnPeriodoIds)
+                ->whereNotNull('Fecha_Egreso')
+                ->where('Fecha_Egreso', '!=', '')
+                ->selectRaw('N_Empleado, MAX(Fecha_Egreso) as Fecha_Egreso')
+                ->groupBy('N_Empleado')
+                ->pluck('Fecha_Egreso', 'N_Empleado')
+                ->all();
+
+            $ultIncBajas = Incidencia::whereIn('N_Empleado', $bajasEnPeriodoIds)
+                ->where('Incidencia_Activa', 1)
+                ->where(function ($q) {
+                    $q->where(fn ($s) => $s->whereNotNull('Primera_Checada')->where('Primera_Checada', '!=', ''))
+                      ->orWhere(fn ($s) => $s->whereNotNull('Ultima_Checada')->where('Ultima_Checada', '!=', ''));
+                })
+                ->orderByDesc('Fecha')
+                ->get(['N_Empleado', 'Fecha', 'Primera_Checada', 'Ultima_Checada']);
+
+            foreach ($ultIncBajas as $uInc) {
+                $idB = (int) $uInc->N_Empleado;
+                if (!isset($ultChecadaBajaMap[$idB])) {
+                    $horaUlt = !empty($uInc->Ultima_Checada) ? substr((string) $uInc->Ultima_Checada, 0, 5) : substr((string) $uInc->Primera_Checada, 0, 5);
+                    $ultChecadaBajaMap[$idB] = Carbon::parse($uInc->Fecha)->format('d/m/Y') . ($horaUlt ? " {$horaUlt}" : '');
+                }
+            }
+        }
 
         $incidentsMap = Incidencia::where('Incidencia_Activa', 1)
             ->whereBetween('Fecha', [$startStr, $endStr])
@@ -316,11 +374,17 @@ class PrenominaController extends Controller
         $totFaltas = 0;
         $totVac = 0;
         $totIncap = 0;
+        $totBajas = 0;
         $totHrsExtra = 0.0;
         $totImporteHe = 0.0;
 
         foreach ($empleados as $emp) {
             $empId = (int) $emp->N_Empleado;
+            $esBaja = strtoupper((string) ($emp->Estatus_Laboral ?? '')) === 'BAJA';
+            $fechaBaja = $esBaja ? ($bajasFechaMap[$empId] ?? null) : null;
+            if ($esBaja) {
+                $totBajas++;
+            }
             $sucursal = $emp->Fisica ?: '—';
             if ($sucursal !== '—') {
                 $sucursalesSet[$sucursal] = true;
@@ -328,14 +392,18 @@ class PrenominaController extends Controller
 
             $dayCodes = [];
             $diasPagados = 0;
-            $tieneNovedad = false;
+            $tieneNovedad = $esBaja;
 
             foreach ($dates as $dInfo) {
                 $dateStr = $dInfo['iso'];
                 $esDescanso = AsistenciaHelper::esDiaDescanso($empId, $dateStr, $diasLaboralesMap);
                 $code = '';
 
-                if (isset($vacationsMap[$empId])) {
+                if ($esBaja && $fechaBaja && $dateStr > $fechaBaja) {
+                    $code = 'B';
+                }
+
+                if ($code === '' && isset($vacationsMap[$empId])) {
                     foreach ($vacationsMap[$empId] as $rng) {
                         if ($dateStr >= $rng['start'] && $dateStr <= $rng['end']) {
                             $code = 'VAC';
@@ -418,21 +486,24 @@ class PrenominaController extends Controller
             }
 
             $rows[] = [
-                'n_empleado'     => $empId,
-                'nombre'         => $emp->Nombre_Completo,
-                'puesto'         => $emp->Nombre_Puesto ?: '—',
-                'razon_social'   => $emp->Nomeclatura ?: '—',
-                'sucursal'       => $sucursal,
-                'tipo_pago'      => $emp->Tipo_Pago ?: '—',
-                'days'           => $dayCodes,
-                'dias'           => $diasPagados,
-                'septimo'        => $septimo,
-                'total'          => $totalDias,
-                'hrs_extra'      => $hrsExtra,
-                'costo_hora'     => $costoHora,
-                'importe_he'     => $importeHe,
-                'comentarios_he' => $comentariosHe,
-                'tiene_novedad'  => $tieneNovedad,
+                'n_empleado'           => $empId,
+                'nombre'               => $emp->Nombre_Completo,
+                'puesto'               => $emp->Nombre_Puesto ?: '—',
+                'razon_social'         => $emp->Nomeclatura ?: '—',
+                'sucursal'             => $sucursal,
+                'tipo_pago'            => $emp->Tipo_Pago ?: '—',
+                'es_baja'              => $esBaja,
+                'fecha_baja_fmt'       => $fechaBaja ? Carbon::parse($fechaBaja)->format('d/m/Y') : '',
+                'ultima_checada_texto' => $esBaja ? ($ultChecadaBajaMap[$empId] ?? 'Sin checada') : '',
+                'days'                 => $dayCodes,
+                'dias'                 => $diasPagados,
+                'septimo'              => $septimo,
+                'total'                => $totalDias,
+                'hrs_extra'            => $hrsExtra,
+                'costo_hora'           => $costoHora,
+                'importe_he'           => $importeHe,
+                'comentarios_he'       => $comentariosHe,
+                'tiene_novedad'        => $tieneNovedad,
             ];
         }
 
@@ -457,6 +528,7 @@ class PrenominaController extends Controller
                 'faltas'        => $totFaltas,
                 'vacaciones'    => $totVac,
                 'incapacidades' => $totIncap,
+                'bajas'         => $totBajas,
                 'hrs_extra'     => round($totHrsExtra, 2),
                 'importe_he'    => round($totImporteHe, 2),
             ],

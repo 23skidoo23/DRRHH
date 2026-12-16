@@ -210,6 +210,10 @@
                 <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                 <strong id="sum-he">0</strong> hrs extra (<strong id="sum-he-imp">$0.00</strong>)
             </span>
+            <span class="pnd-sum-chip sum-baja hidden" id="sum-baja-wrap">
+                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="18" y1="8" x2="23" y2="13"></line><line x1="23" y1="8" x2="18" y2="13"></line></svg>
+                <strong id="sum-bajas">0</strong> baja(s)
+            </span>
         </div>
 
         <!-- Filtros de la tabla -->
@@ -725,6 +729,22 @@
     .pnc-PSS { background: #ffedd5; color: #c2410c; }
     .pnc-ENFG, .pnc-RTRAB, .pnc-RTRAY, .pnc-INC { background: #f3e8ff; color: #7c3aed; }
     .pnc-D { background: #f1f5f9; color: #64748b; }
+    .pnc-B { background: #ffe4e6; color: #be123c; border: 1px solid #fda4af; }
+
+    .pnd-sum-chip.sum-baja { border-color: rgba(225, 29, 72, 0.35); color: #be123c; background: rgba(244, 63, 94, 0.08); }
+    [data-theme="dark"] .pnd-sum-chip.sum-baja { color: #fda4af; }
+    tr.pnd-row-baja td { background-color: rgba(244, 63, 94, 0.055) !important; }
+    tr.pnd-row-baja td.st-col-1 { background-color: #fff1f2 !important; }
+    [data-theme="dark"] tr.pnd-row-baja td { background-color: rgba(244, 63, 94, 0.12) !important; }
+    [data-theme="dark"] tr.pnd-row-baja td.st-col-1 { background-color: #2b1822 !important; }
+    .pnd-baja-badge {
+        display: inline-flex; align-items: center; margin-left: 5px; padding: 0.08rem 0.42rem;
+        border-radius: 9999px; font-size: 0.62rem; font-weight: 800;
+        background: #ffe4e6; color: #be123c; border: 1px solid #fda4af; vertical-align: middle;
+    }
+    [data-theme="dark"] .pnd-baja-badge { background: rgba(244, 63, 94, 0.25); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }
+    .pnd-baja-punch { font-size: 0.67rem; font-weight: 600; color: #be123c; margin-top: 2px; }
+    [data-theme="dark"] .pnd-baja-punch { color: #fda4af; }
 
     .btn-emp-corr {
         background: rgba(239, 68, 68, 0.08); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.25);
@@ -1504,6 +1524,12 @@
             document.getElementById('sum-inc').textContent = data.summary.incapacidades;
             document.getElementById('sum-he').textContent = data.summary.hrs_extra;
             document.getElementById('sum-he-imp').textContent = '$' + Number(data.summary.importe_he || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const bajasCnt = Number(data.summary.bajas || 0);
+            const bajasWrap = document.getElementById('sum-baja-wrap');
+            if (bajasWrap) {
+                document.getElementById('sum-bajas').textContent = bajasCnt;
+                bajasWrap.classList.toggle('hidden', bajasCnt <= 0);
+            }
 
             if (expBtn) {
                 const tpParam = (data.periodo.tipo_pago === 'Semanal' || data.periodo.tipo_pago === 'Quincenal') ? data.periodo.tipo_pago : '';
@@ -1660,11 +1686,19 @@
                 ? `<td style="text-align:center;"><button type="button" class="btn-emp-corr ${btnCls}" onclick="notifyEmployeeCorrection(${r.n_empleado}, '${safeName}')" title="${escapeHtmlPnd(corrTip)}">${SVG_WARN}${btnCountHtml}</button></td>`
                 : '';
 
+            const bajaBadge = r.es_baja
+                ? `<span class="pnd-baja-badge">BAJA${r.fecha_baja_fmt ? ' · ' + escapeHtmlPnd(r.fecha_baja_fmt) : ''}</span>`
+                : '';
+            const bajaPunch = r.es_baja
+                ? `<div class="pnd-baja-punch">Últ. checada: ${escapeHtmlPnd(r.ultima_checada_texto || 'Sin checada')}</div>`
+                : '';
+
             return `
-                <tr>
+                <tr class="${r.es_baja ? 'pnd-row-baja' : ''}">
                     <td class="st-col-1" style="min-width:210px;">
-                        <div style="font-weight:700;color:var(--text-main);">#${r.n_empleado} — ${escapeHtmlPnd(r.nombre)}${empNameBadge}</div>
+                        <div style="font-weight:700;color:var(--text-main);">#${r.n_empleado} — ${escapeHtmlPnd(r.nombre)}${bajaBadge}${empNameBadge}</div>
                         <div style="font-size:0.69rem;color:var(--text-muted);">${escapeHtmlPnd(r.puesto)} · ${escapeHtmlPnd(r.razon_social)}</div>
+                        ${bajaPunch}
                     </td>
                     <td style="white-space:nowrap;font-weight:600;">${escapeHtmlPnd(r.sucursal)}</td>
                     ${daysTds}

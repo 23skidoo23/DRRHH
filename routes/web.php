@@ -172,8 +172,10 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('can:actions.vacaciones_aprobar')->group(function () {
-        // Paso 2 (visto bueno final de RH / Admin)
+        // Paso 2 (visto bueno final de RH / Admin) y ajuste manual de saldos de vacaciones
         Route::post('/vacaciones/{id}/aprobar', [VacacionController::class, 'aprobar'])->name('vacaciones.aprobar');
+        Route::post('/vacaciones/empleado/{n_empleado}/dias', [VacacionController::class, 'ajustarDias'])
+            ->whereNumber('n_empleado')->name('vacaciones.ajustarDias');
     });
 
     Route::middleware('can:modules.incapacidades')->group(function () {
