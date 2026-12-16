@@ -9,6 +9,7 @@ use App\Models\LaboralEmpleado;
 use App\Models\Personal;
 use App\Support\AsistenciaHelper;
 use Carbon\Carbon;
+use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -16,6 +17,8 @@ use Illuminate\View\View;
 
 class IncapacidadController extends Controller
 {
+    use ValidaTipoPago;
+
     /**
      * Pantalla principal de Incapacidades: Personal a cargo / activo + Bandeja de Solicitudes.
      */
@@ -56,6 +59,7 @@ class IncapacidadController extends Controller
                 'personales.N_Empleado',
                 'personales.Nombre_Completo',
                 'laborales_empleado.Fisica',
+                'laborales_empleado.Tipo_Pago', // filtro y candado por tipo de pago (12-15)
                 'laborales_empleado.Nomeclatura',
                 'laborales_empleado.Jefe_Directo_ID',
                 'puestos.Nombre_Puesto',
@@ -88,6 +92,7 @@ class IncapacidadController extends Controller
                     'departamento'      => $emp->Departamento ?: '—',
                     'subdepartamento'   => $emp->SubDepartamento ?: '—',
                     'sucursal'          => $emp->Fisica ?: '—',
+                    'tipo_pago'         => $emp->Tipo_Pago ?: '—', // '—' = sin capturar
                     'razon_social'      => $emp->Nomeclatura ?: '—',
                     'etiqueta_dias'     => AsistenciaHelper::etiquetaDias($dias),
                     'en_incapacidad_hoy'=> isset($enIncapacidadHoySet[$nEmp]),
@@ -177,6 +182,11 @@ class IncapacidadController extends Controller
         ]);
 
         $nEmpleado   = (int) $validated['n_empleado'];
+
+        // Candado por tipo de pago (12-15): no se solicita para empleados de otro grupo
+        if ($bloqueo = $this->bloqueoTipoPago($nEmpleado)) {
+            return $bloqueo;
+        }
         $fechaInicio = $validated['fecha_inicio'];
         $fechaFin    = $validated['fecha_fin'];
         $totalDias   = (int) $validated['total_dias'];
@@ -267,6 +277,11 @@ class IncapacidadController extends Controller
             return response()->json(['success' => false, 'error' => 'Incapacidad no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($incapacidad->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($incapacidad->Estatus !== Incapacidad::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -322,6 +337,11 @@ class IncapacidadController extends Controller
         $incapacidad = Incapacidad::with('personal.laboral.jefeDirecto')->find($id);
         if (!$incapacidad) {
             return response()->json(['success' => false, 'error' => 'Incapacidad no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($incapacidad->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($incapacidad->Estatus !== Incapacidad::ESTATUS_PENDIENTE) {
@@ -404,6 +424,11 @@ class IncapacidadController extends Controller
             return response()->json(['success' => false, 'error' => 'Incapacidad no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($incapacidad->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($incapacidad->Estatus !== Incapacidad::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -474,6 +499,11 @@ class IncapacidadController extends Controller
         $incapacidad = Incapacidad::find($id);
         if (!$incapacidad) {
             return response()->json(['success' => false, 'error' => 'Incapacidad no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($incapacidad->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($incapacidad->Estatus !== Incapacidad::ESTATUS_APROBADO) {

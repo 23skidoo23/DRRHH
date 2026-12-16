@@ -7,6 +7,7 @@ use App\Models\Personal;
 use App\Models\RutaDocumento;
 use App\Services\HikCentralService;
 use App\Support\LegacyFile;
+use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -15,6 +16,8 @@ use Illuminate\Support\Str;
 
 class ChecadorSyncController extends Controller
 {
+    use ValidaTipoPago;
+
     public function __construct(
         private readonly HikCentralService $hikCentral
     ) {}
@@ -339,6 +342,11 @@ class ChecadorSyncController extends Controller
             return response()->json(['ok' => false, 'error' => "No se encontró el empleado #{$data['n_empleado']} en la BD local."], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($personal->N_Empleado)) {
+            return $bloqueo;
+        }
+
         $acciones = [];
 
         if ($actualizarNombre) {
@@ -429,6 +437,11 @@ class ChecadorSyncController extends Controller
         $personal = Personal::with(['laboral', 'rutaDocumentos'])->where('N_Empleado', $data['n_empleado'])->first();
         if (!$personal) {
             return response()->json(['ok' => false, 'error' => "No se encontró el empleado #{$data['n_empleado']} en la BD local."], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($personal->N_Empleado)) {
+            return $bloqueo;
         }
 
         $split = HikCentralService::splitLocalName((string) $personal->Nombre_Completo);

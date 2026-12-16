@@ -50,7 +50,84 @@ class Usuario extends Model implements AuthenticatableContract, AuthorizableCont
             || $this->hasPermission('actions.incidencias_aprobar')
             || $this->hasPermission('actions.vacaciones_aprobar')
             || $this->hasPermission('actions.incapacidades_aprobar')
-            || $this->hasPermission('actions.horas_extras_aprobar');
+            || $this->hasPermission('actions.horas_extras_aprobar')
+            // Alcance por tipo de pago (12-15): quien gestiona un grupo VE a todo el personal (con filtro)
+            || $this->hasPermission('actions.personal_quincenal')
+            || $this->hasPermission('actions.personal_semanal');
+    }
+
+    // ===================== Alcance por tipo de pago (12-15) =====================
+    // En Vacaciones, Incapacidades, Incidencias, Horas Extras y Checadores todos VEN, pero solo pueden
+    // editar/avanzar el proceso de los empleados cuyo tipo de pago (laborales_empleado.Tipo_Pago) tenga
+    // prendido su rol en /roles ("Editar personal Quincenal" / "Editar personal Semanal").
+    // Empleado SIN tipo de pago: solo un rol con LOS DOS (decisión del usuario 12-15).
+
+    /** Tipos de pago que este usuario puede gestionar, p. ej. ['Quincenal'] o ['Quincenal', 'Semanal']. */
+    public function tiposPagoPermitidos(): array
+    {
+        $tipos = [];
+        if ($this->hasPermission('actions.personal_quincenal')) {
+            $tipos[] = 'Quincenal';
+        }
+        if ($this->hasPermission('actions.personal_semanal')) {
+            $tipos[] = 'Semanal';
+        }
+        return $tipos;
+    }
+
+    /** ¿Puede gestionar a un empleado con este tipo de pago? null/'' = sin capturar → necesita los dos. */
+    public function puedeGestionarTipoPago(?string $tipoPago): bool
+    {
+        $permitidos = $this->tiposPagoPermitidos();
+        $tipo = self::normalizarTipoPago($tipoPago);
+
+        if ($tipo === null) {
+            return count($permitidos) === 2;
+        }
+        return in_array($tipo, $permitidos, true);
+    }
+
+    /** ¿Puede gestionar a este empleado? (busca su tipo de pago en laborales_empleado) */
+    public function puedeGestionarEmpleado(int|string $nEmpleado): bool
+    {
+        return $this->avisoTipoPago($nEmpleado) === null;
+    }
+
+    /**
+     * Mensaje de por qué NO puede gestionar a este empleado, o null si sí puede.
+     * Es el aviso que se muestra en pantalla y en la respuesta 403 del servidor.
+     */
+    public function avisoTipoPago(int|string $nEmpleado): ?string
+    {
+        $tipo = self::normalizarTipoPago(
+            LaboralEmpleado::where('N_Empleado', $nEmpleado)->value('Tipo_Pago')
+        );
+        return $this->avisoParaTipoPago($tipo);
+    }
+
+    /** Igual que avisoTipoPago() pero con el tipo ya conocido (para listas, sin consultar uno por uno). */
+    public function avisoParaTipoPago(?string $tipoPago): ?string
+    {
+        $tipo = self::normalizarTipoPago($tipoPago);
+        if ($this->puedeGestionarTipoPago($tipo)) {
+            return null;
+        }
+
+        $permitidos = $this->tiposPagoPermitidos();
+        if (count($permitidos) === 0) {
+            return 'Tu rol no tiene permiso para editar personal Quincenal ni Semanal (solo consulta).';
+        }
+        if ($tipo === null) {
+            return 'Este empleado no tiene tipo de pago capturado. Solo un rol con permiso Quincenal y Semanal puede gestionarlo.';
+        }
+        return "Estás seleccionando una persona {$tipo}. Tu rol solo puede gestionar personal " . implode(' y ', $permitidos) . '.';
+    }
+
+    /** 'quincenal ' → 'Quincenal'; vacío o desconocido → null (sin capturar). */
+    public static function normalizarTipoPago(?string $tipoPago): ?string
+    {
+        $tipo = ucfirst(strtolower(trim((string) $tipoPago)));
+        return in_array($tipo, LaboralEmpleado::TIPOS_PAGO, true) ? $tipo : null;
     }
 
     /**

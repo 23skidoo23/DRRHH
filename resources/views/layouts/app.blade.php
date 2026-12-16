@@ -1278,6 +1278,56 @@
         </div>
     </div>
     <script src="{{ asset('vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
+
+    {{-- ===== Alcance por tipo de pago (12-15) =====
+         Misma regla que Usuario::avisoParaTipoPago(), aquí para AVISAR y DETENER en pantalla antes de enviar.
+         El servidor revisa lo mismo (403), así que esto es solo para avisar a tiempo; no es la seguridad. --}}
+    <style>
+        .badge-tipo-pago { display: inline-block; min-width: 1.2rem; padding: 0 0.3rem; border-radius: 4px; font-size: 0.65rem; font-weight: 700; text-align: center; line-height: 1.1rem; }
+        .badge-tipo-pago.tp-quincenal { background-color: rgba(59, 130, 246, 0.15); color: #3b82f6; }
+        .badge-tipo-pago.tp-semanal { background-color: rgba(168, 85, 247, 0.15); color: #a855f7; }
+        .badge-tipo-pago.tp-sin { background-color: rgba(148, 163, 184, 0.15); color: var(--text-muted); }
+    </style>
+    <script>
+        // Tipos que puede gestionar el usuario de la sesión, p. ej. ["Quincenal"] (permisos del rol en /roles)
+        window.TIPOS_PAGO_PERMITIDOS = @json(auth()->user()?->tiposPagoPermitidos() ?? []);
+
+        // null = puede; texto = aviso. tipo: 'Quincenal' | 'Semanal' | '' / '—' (sin capturar)
+        function avisoTipoPago(tipo) {
+            const permitidos = window.TIPOS_PAGO_PERMITIDOS || [];
+            const t = (tipo || '').trim().toLowerCase();
+            const normal = t === 'quincenal' ? 'Quincenal' : (t === 'semanal' ? 'Semanal' : null);
+
+            if (normal ? permitidos.includes(normal) : permitidos.length === 2) return null;
+            if (permitidos.length === 0) return 'Tu rol no tiene permiso para editar personal Quincenal ni Semanal (solo consulta).';
+            if (!normal) return 'Este empleado no tiene tipo de pago capturado. Solo un rol con permiso Quincenal y Semanal puede gestionarlo.';
+            return `Estás seleccionando una persona ${normal}. Tu rol solo puede gestionar personal ${permitidos.join(' y ')}.`;
+        }
+
+        // Muestra el aviso si no puede. Devuelve true = DETENER (no seguir con la acción)
+        function detenerPorTipoPago(tipo) {
+            const aviso = avisoTipoPago(tipo);
+            if (!aviso) return false;
+            if (window.Swal) {
+                Swal.fire({ icon: 'warning', title: 'Persona de otro grupo', text: aviso, confirmButtonText: 'Entendido' });
+            } else {
+                alert(aviso);
+            }
+            return true;
+        }
+
+        // Cualquier <select data-tipo-pago-check> cuyas <option> traigan data-tipo-pago: al elegir a alguien
+        // de otro grupo se avisa y se limpia la selección (así no se puede seguir con esa persona)
+        document.addEventListener('change', (e) => {
+            const select = e.target.closest ? e.target.closest('select[data-tipo-pago-check]') : null;
+            if (!select || !select.value) return;
+            const opcion = select.options[select.selectedIndex];
+            if (detenerPorTipoPago(opcion?.dataset.tipoPago)) {
+                select.value = '';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }, true);
+    </script>
     @stack('scripts')
 </body>
 </html>

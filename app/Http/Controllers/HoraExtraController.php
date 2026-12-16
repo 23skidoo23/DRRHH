@@ -7,12 +7,15 @@ use App\Models\HoraExtra;
 use App\Models\LaboralEmpleado;
 use App\Models\Personal;
 use Carbon\Carbon;
+use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class HoraExtraController extends Controller
 {
+    use ValidaTipoPago;
+
     /**
      * Pantalla principal de Horas Extras: Personal a cargo / activo + Bandeja de Solicitudes.
      */
@@ -181,6 +184,11 @@ class HoraExtraController extends Controller
         ]);
 
         $nEmpleado = (int) $validated['n_empleado'];
+
+        // Candado por tipo de pago (12-15): no se solicita para empleados de otro grupo
+        if ($bloqueo = $this->bloqueoTipoPago($nEmpleado)) {
+            return $bloqueo;
+        }
         $fecha     = $validated['fecha'];
         $horas     = round((float) $validated['horas'], 2);
         $costoHora = round((float) $validated['costo_hora'], 2);
@@ -244,6 +252,11 @@ class HoraExtraController extends Controller
             return response()->json(['success' => false, 'error' => 'Solicitud de horas extras no encontrada.'], 404);
         }
 
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($registro->N_Empleado)) {
+            return $bloqueo;
+        }
+
         if ($registro->Estatus !== HoraExtra::ESTATUS_PENDIENTE) {
             return response()->json(['success' => false, 'error' => 'Esta solicitud ya fue revisada anteriormente.'], 422);
         }
@@ -298,6 +311,11 @@ class HoraExtraController extends Controller
         $registro = HoraExtra::with('personal.laboral.jefeDirecto')->find($id);
         if (!$registro) {
             return response()->json(['success' => false, 'error' => 'Solicitud de horas extras no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($registro->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($registro->Estatus !== HoraExtra::ESTATUS_PENDIENTE) {
@@ -356,6 +374,11 @@ class HoraExtraController extends Controller
         $registro = HoraExtra::with('personal.laboral')->find($id);
         if (!$registro) {
             return response()->json(['success' => false, 'error' => 'Solicitud de horas extras no encontrada.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($registro->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($registro->Estatus !== HoraExtra::ESTATUS_PENDIENTE) {
@@ -427,6 +450,11 @@ class HoraExtraController extends Controller
         $registro = HoraExtra::find($id);
         if (!$registro) {
             return response()->json(['success' => false, 'error' => 'Registro de horas extras no encontrado.'], 404);
+        }
+
+        // Candado por tipo de pago (12-15): solo si su rol tiene prendido el grupo de este empleado
+        if ($bloqueo = $this->bloqueoTipoPago($registro->N_Empleado)) {
+            return $bloqueo;
         }
 
         if ($registro->Estatus !== HoraExtra::ESTATUS_APROBADO) {
