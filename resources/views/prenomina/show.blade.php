@@ -81,41 +81,6 @@
                 <strong id="pnd-cerrado-por">{{ $prenominaData['cerrado_nombre'] }} {{ $prenominaData['cerrado_fecha'] ? '· ' . $prenominaData['cerrado_fecha'] : '' }}</strong>
             </div>
         </div>
-
-        <!-- VoBo Bilateral: RH -> Nóminas -->
-        <div class="pnd-vobo-bar">
-            <div class="pnd-vobo-step" id="pnd-vobo-rh-box">
-                <div class="pnd-vobo-dot" id="pnd-vobo-rh-dot">1</div>
-                <div class="pnd-vobo-info">
-                    <span class="pnd-vobo-title">VoBo Recursos Humanos</span>
-                    <span class="pnd-vobo-sub" id="pnd-vobo-rh-sub">Pendiente de liberar a Nóminas</span>
-                </div>
-                @can('actions.prenomina_gestionar')
-                    <button type="button" class="btn-vobo-rh hidden" id="btn-vobo-rh" onclick="grantVoboRh(this)">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        Lista para Nóminas
-                    </button>
-                @endcan
-            </div>
-
-            <div class="pnd-vobo-arrow">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-            </div>
-
-            <div class="pnd-vobo-step" id="pnd-vobo-nom-box">
-                <div class="pnd-vobo-dot" id="pnd-vobo-nom-dot">2</div>
-                <div class="pnd-vobo-info">
-                    <span class="pnd-vobo-title">VoBo Nóminas</span>
-                    <span class="pnd-vobo-sub" id="pnd-vobo-nom-sub">En espera de VoBo de RH</span>
-                </div>
-                @if(in_array(auth()->user()->Rol, ['Admin', 'Nominas', 'RH'], true))
-                    <button type="button" class="btn-vobo-nom hidden" id="btn-vobo-nom" onclick="grantVoboNomina(this)">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        Validar y Marcar En Nómina
-                    </button>
-                @endif
-            </div>
-        </div>
     </div>
 
     <!-- Layout Principal: Documentos + Checklist | Conversación y Correcciones -->
@@ -776,6 +741,23 @@
     }
     .pnd-emp-corr-pill.is-pend { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
     .pnd-emp-corr-pill.is-done { background: rgba(16, 185, 129, 0.14); color: #047857; }
+
+    /* Contraste completo en Modo Oscuro */
+    [data-theme="dark"] .pn-badge-prog { background: rgba(59, 130, 246, 0.24); color: #bfdbfe; }
+    [data-theme="dark"] .pn-badge-proc { background: rgba(245, 158, 11, 0.24); color: #fde68a; }
+    [data-theme="dark"] .pn-badge-corr { background: rgba(239, 68, 68, 0.26); color: #fecaca; }
+    [data-theme="dark"] .pn-badge-cerr { background: rgba(16, 185, 129, 0.24); color: #a7f3d0; }
+    [data-theme="dark"] .pnd-pendientes-bar.is-ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    [data-theme="dark"] .pnd-pendientes-bar.has-warn { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+    [data-theme="dark"] .pnd-pend-chip { color: #fde68a; border-color: rgba(251, 191, 36, 0.4); }
+    [data-theme="dark"] .pnd-snapshot-bar { background: rgba(59, 130, 246, 0.18); color: #bfdbfe; border-bottom-color: rgba(96, 165, 250, 0.3); }
+    [data-theme="dark"] .pnd-sum-chip.sum-fi { color: #fca5a5; }
+    [data-theme="dark"] .pnd-sum-chip.sum-vac { color: #93c5fd; }
+    [data-theme="dark"] .pnd-sum-chip.sum-inc { color: #d8b4fe; }
+    [data-theme="dark"] .pnd-sum-chip.sum-he { color: #5eead4; }
+    [data-theme="dark"] .pn-corr-tag { color: #fca5a5; }
+    [data-theme="dark"] .pn-msg-corr.is-resolved .pn-corr-tag { color: #6ee7b7; }
+    [data-theme="dark"] .btn-ws-link { color: #93c5fd; border-color: rgba(96, 165, 250, 0.35); background: rgba(59, 130, 246, 0.18); }
 </style>
 @endpush
 
@@ -856,27 +838,6 @@
             corrBanner?.classList.add('hidden');
             corrPill?.classList.add('hidden');
         }
-
-        // VoBo Bilateral (RH -> Nóminas)
-        const rhDone = Boolean(pn.vobo_rh_fecha);
-        const nomDone = Boolean(pn.vobo_nomina_fecha);
-        document.getElementById('pnd-vobo-rh-box')?.classList.toggle('is-done', rhDone);
-        const rhDot = document.getElementById('pnd-vobo-rh-dot');
-        if (rhDot) rhDot.innerHTML = rhDone ? SVG_CHECK : '1';
-        const rhSub = document.getElementById('pnd-vobo-rh-sub');
-        if (rhSub) rhSub.textContent = rhDone ? `Liberada por ${pn.vobo_rh_nombre} · ${pn.vobo_rh_fecha}` : 'Pendiente de liberar a Nóminas';
-        const btnRh = document.getElementById('btn-vobo-rh');
-        if (btnRh) btnRh.classList.toggle('hidden', rhDone || pn.estatus === 'CERRADA');
-
-        document.getElementById('pnd-vobo-nom-box')?.classList.toggle('is-done', nomDone);
-        const nomDot = document.getElementById('pnd-vobo-nom-dot');
-        if (nomDot) nomDot.innerHTML = nomDone ? SVG_CHECK : '2';
-        const nomSub = document.getElementById('pnd-vobo-nom-sub');
-        if (nomSub) nomSub.textContent = nomDone
-            ? `Validada por ${pn.vobo_nomina_nombre} · ${pn.vobo_nomina_fecha}`
-            : (rhDone ? 'Lista para revisión y validación de Nóminas' : 'En espera de VoBo de RH');
-        const btnNom = document.getElementById('btn-vobo-nom');
-        if (btnNom) btnNom.classList.toggle('hidden', !rhDone || nomDone);
 
         // Checklist de control
         renderChecklist(pn.checklist || []);

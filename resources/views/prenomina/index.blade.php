@@ -5,26 +5,60 @@
 
 @section('content')
 <div class="pn-container">
-    <!-- Cabecera -->
-    <div class="pn-header-card">
-        <div class="pn-header-left">
-            <div class="pn-icon-box">
-                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                    <line x1="16" y1="2" x2="16" y2="6"></line>
-                    <line x1="8" y1="2" x2="8" y2="6"></line>
-                    <line x1="3" y1="10" x2="21" y2="10"></line>
-                    <path d="M9 16l2 2 4-4"></path>
-                </svg>
+    <!-- Barra superior unificada: Pestañas + KPIs compactos + Acción principal -->
+    <div class="pn-top-shell">
+        <div class="pn-top-left">
+            <div class="pn-segmented-tabs">
+                <button type="button" class="pn-tab-btn active" data-tab="pn-calendar-tab" onclick="switchPnTab('pn-calendar-tab')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                        <line x1="16" y1="2" x2="16" y2="6"></line>
+                        <line x1="8" y1="2" x2="8" y2="6"></line>
+                        <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    Calendario
+                </button>
+                <button type="button" class="pn-tab-btn" data-tab="pn-list-tab" onclick="switchPnTab('pn-list-tab')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="8" y1="6" x2="21" y2="6"></line>
+                        <line x1="8" y1="12" x2="21" y2="12"></line>
+                        <line x1="8" y1="18" x2="21" y2="18"></line>
+                        <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                        <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                        <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                    </svg>
+                    Listado
+                    <span class="pn-tab-count">{{ $prenominas->count() }}</span>
+                </button>
             </div>
-            <div>
-                <h1>Módulo de Prenómina</h1>
-                <p>Define en el calendario los días de prenómina, adjunta soportes y documentos, conversa internamente y notifica correcciones en un solo lugar.</p>
+
+            <div class="pn-kpi-pills">
+                <button type="button" class="pn-kpi-pill kpi-month" onclick="switchPnTab('pn-calendar-tab')" title="Prenóminas programadas este mes">
+                    <i class="dot dot-programada"></i>
+                    <span class="kp-lbl">Este mes</span>
+                    <strong>{{ $kpis['mes_actual'] }}</strong>
+                </button>
+                <button type="button" class="pn-kpi-pill kpi-corr" onclick="switchPnTab('pn-list-tab'); setPnListFilter('CORRECCION')" title="Prenóminas con corrección pendiente">
+                    <i class="dot dot-correccion"></i>
+                    <span class="kp-lbl">Correcciones</span>
+                    <strong>{{ $kpis['en_correccion'] }}</strong>
+                </button>
+                <button type="button" class="pn-kpi-pill kpi-active" onclick="switchPnTab('pn-list-tab'); setPnListFilter('EN_PROCESO')" title="Programadas o en proceso">
+                    <i class="dot dot-proceso"></i>
+                    <span class="kp-lbl">Activas</span>
+                    <strong>{{ $kpis['activas'] }}</strong>
+                </button>
+                <button type="button" class="pn-kpi-pill kpi-closed" onclick="switchPnTab('pn-list-tab'); setPnListFilter('CERRADA')" title="Prenóminas cerradas">
+                    <i class="dot dot-cerrada"></i>
+                    <span class="kp-lbl">Cerradas</span>
+                    <strong>{{ $kpis['cerradas'] }}</strong>
+                </button>
             </div>
         </div>
+
         @can('actions.prenomina_gestionar')
-            <button type="button" class="btn-primary-action" onclick="openFormPrenominaModal()">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <button type="button" class="btn-primary-action pn-btn-new" onclick="openFormPrenominaModal()">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="12" y1="5" x2="12" y2="19"></line>
                     <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
@@ -33,60 +67,21 @@
         @endcan
     </div>
 
-    <!-- Tarjetas KPI -->
-    <div class="pn-kpi-grid">
-        <div class="pn-kpi-card kpi-month" onclick="switchPnTab('pn-calendar-tab')">
-            <span class="kpi-label">Prenóminas este Mes</span>
-            <strong class="kpi-value">{{ $kpis['mes_actual'] }}</strong>
-        </div>
-        <div class="pn-kpi-card kpi-corr" onclick="switchPnTab('pn-list-tab'); setPnListFilter('CORRECCION')">
-            <span class="kpi-label">Con Corrección Pendiente</span>
-            <strong class="kpi-value">{{ $kpis['en_correccion'] }}</strong>
-        </div>
-        <div class="pn-kpi-card kpi-active" onclick="switchPnTab('pn-list-tab'); setPnListFilter('EN_PROCESO')">
-            <span class="kpi-label">Programadas / En Proceso</span>
-            <strong class="kpi-value">{{ $kpis['activas'] }}</strong>
-        </div>
-        <div class="pn-kpi-card kpi-closed" onclick="switchPnTab('pn-list-tab'); setPnListFilter('CERRADA')">
-            <span class="kpi-label">Cerradas</span>
-            <strong class="kpi-value">{{ $kpis['cerradas'] }}</strong>
-        </div>
-    </div>
-
-    <!-- Pestañas -->
-    <div class="pn-tabs">
-        <button type="button" class="pn-tab-btn active" data-tab="pn-calendar-tab" onclick="switchPnTab('pn-calendar-tab')">
-            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-            </svg>
-            Calendario de Prenómina
-        </button>
-        <button type="button" class="pn-tab-btn" data-tab="pn-list-tab" onclick="switchPnTab('pn-list-tab')">
-            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="8" y1="6" x2="21" y2="6"></line>
-                <line x1="8" y1="12" x2="21" y2="12"></line>
-                <line x1="8" y1="18" x2="21" y2="18"></line>
-                <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                <line x1="3" y1="18" x2="3.01" y2="18"></line>
-            </svg>
-            Listado de Prenóminas
-            <span class="pn-tab-count">{{ $prenominas->count() }}</span>
-        </button>
-    </div>
-
     <!-- PESTAÑA 1: CALENDARIO -->
     <div id="pn-calendar-tab" class="pn-tab-panel active">
         <div class="pn-cal-card">
             <div class="pn-cal-toolbar">
                 <div class="pn-cal-nav">
-                    <button type="button" class="btn-secondary" onclick="changeCalMonth(-1)" title="Mes anterior">‹</button>
                     <h2 id="pn-cal-title">Cargando...</h2>
-                    <button type="button" class="btn-secondary" onclick="changeCalMonth(1)" title="Mes siguiente">›</button>
-                    <button type="button" class="btn-secondary" onclick="goCalToday()" style="margin-left: 0.35rem;">Hoy</button>
+                    <div class="pn-nav-group">
+                        <button type="button" class="pn-nav-btn" onclick="changeCalMonth(-1)" title="Mes anterior">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                        </button>
+                        <button type="button" class="pn-nav-btn pn-nav-today" onclick="goCalToday()">Hoy</button>
+                        <button type="button" class="pn-nav-btn" onclick="changeCalMonth(1)" title="Mes siguiente">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </button>
+                    </div>
                 </div>
                 <div class="pn-cal-legend">
                     <span class="pn-legend-item"><i class="dot dot-programada"></i>Programada</span>
@@ -352,65 +347,91 @@
 
 @push('styles')
 <style>
-    .pn-container { display: flex; flex-direction: column; gap: 1.25rem; }
-
-    .pn-header-card {
-        background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px;
-        padding: 1.35rem 1.5rem; display: flex; align-items: center; justify-content: space-between;
-        flex-wrap: wrap; gap: 1rem; box-shadow: var(--shadow-sm);
+    .pn-container {
+        display: flex; flex-direction: column; gap: 0.75rem;
+        min-height: calc(100vh - var(--topbar-height, 68px) - 2.75rem);
     }
-    .pn-header-left { display: flex; align-items: center; gap: 1.15rem; max-width: 780px; }
-    .pn-icon-box {
-        width: 54px; height: 54px; border-radius: 12px;
-        background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%); color: #ffffff;
-        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .pn-header-left h1 { font-size: 1.35rem; font-weight: 700; margin-bottom: 0.2rem; }
-    .pn-header-left p { font-size: 0.86rem; color: var(--text-muted); }
 
-    .pn-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 1rem; }
-    .pn-kpi-card {
-        background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px;
-        padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: 0.35rem;
-        cursor: pointer; box-shadow: var(--shadow-sm); transition: transform 0.15s ease, border-color 0.15s ease;
+    /* Barra superior moderna unificada */
+    .pn-top-shell {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;
+        background-color: var(--bg-card); border: 1px solid #cbd5e1; border-radius: 14px;
+        padding: 0.6rem 0.95rem; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+        flex-shrink: 0;
     }
-    .pn-kpi-card:hover { transform: translateY(-2px); border-color: var(--primary); }
-    .kpi-label { font-size: 0.73rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
-    .kpi-value { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
-    .kpi-month .kpi-value { color: #1d4ed8; }
-    .kpi-corr .kpi-value { color: #dc2626; }
-    .kpi-active .kpi-value { color: #d97706; }
-    .kpi-closed .kpi-value { color: #16a34a; }
+    .pn-top-left { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
 
-    .pn-tabs { display: flex; gap: 0.5rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1px; }
+    .pn-segmented-tabs {
+        display: inline-flex; align-items: center; gap: 0.2rem;
+        background-color: var(--bg-page); border: 1px solid var(--border-color);
+        border-radius: 10px; padding: 0.22rem;
+    }
     .pn-tab-btn {
-        background: none; border: none; padding: 0.8rem 1.15rem; font-size: 0.9rem; font-weight: 600;
-        color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem;
-        border-bottom: 2px solid transparent;
+        background: transparent; border: none; padding: 0.42rem 0.85rem; font-size: 0.82rem; font-weight: 600;
+        color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;
+        border-radius: 8px; transition: all 0.15s ease;
     }
-    .pn-tab-btn:hover, .pn-tab-btn.active { color: var(--primary); }
-    .pn-tab-btn.active { border-bottom-color: var(--primary); }
+    .pn-tab-btn:hover { color: var(--text-main); }
+    .pn-tab-btn.active {
+        background-color: var(--bg-card); color: var(--primary);
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
     .pn-tab-count {
-        font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 9999px;
-        background-color: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-muted);
+        font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.42rem; border-radius: 9999px;
+        background-color: var(--bg-page); color: var(--text-muted);
     }
-    .pn-tab-panel { display: none; }
-    .pn-tab-panel.active { display: block; }
+    .pn-tab-btn.active .pn-tab-count { background-color: rgba(37, 99, 235, 0.1); color: var(--primary); }
 
-    /* Calendario mensual nativo */
+    .pn-kpi-pills { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+    .pn-kpi-pill {
+        display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.36rem 0.72rem;
+        border-radius: 9999px; background-color: var(--bg-page); border: 1px solid var(--border-color);
+        cursor: pointer; transition: all 0.15s ease; font-size: 0.76rem; color: var(--text-muted);
+    }
+    .pn-kpi-pill:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .pn-kpi-pill .kp-lbl { font-weight: 600; }
+    .pn-kpi-pill strong { font-size: 0.84rem; font-weight: 800; color: var(--text-main); }
+    .pn-kpi-pill.kpi-month strong { color: #1d4ed8; }
+    .pn-kpi-pill.kpi-corr strong { color: #dc2626; }
+    .pn-kpi-pill.kpi-active strong { color: #d97706; }
+    .pn-kpi-pill.kpi-closed strong { color: #059669; }
+    .pn-btn-new { border-radius: 10px; padding: 0.48rem 1rem; font-size: 0.82rem; }
+
+    .pn-tab-panel { display: none; }
+    .pn-tab-panel.active { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+    /* Calendario mensual moderno (ocupa 100% del alto restante) */
     .pn-cal-card {
-        background-color: var(--bg-card); border: 1px solid var(--border-color);
-        border-radius: 16px; box-shadow: var(--shadow-sm); overflow: hidden;
+        background-color: var(--bg-card); border: 1px solid #cbd5e1;
+        border-radius: 16px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+        overflow: hidden; display: flex; flex-direction: column; flex: 1; min-height: 540px;
     }
     .pn-cal-toolbar {
-        padding: 1rem 1.25rem; border-bottom: 1px solid var(--border-color);
-        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;
+        padding: 0.7rem 1.15rem; border-bottom: 1px solid #cbd5e1;
+        background-color: #f1f5f9;
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem;
+        flex-shrink: 0;
     }
-    .pn-cal-nav { display: flex; align-items: center; gap: 0.5rem; }
-    .pn-cal-nav h2 { font-size: 1.08rem; font-weight: 800; min-width: 175px; text-align: center; text-transform: capitalize; margin: 0; }
-    .pn-cal-legend { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; font-size: 0.76rem; color: var(--text-muted); font-weight: 600; }
+    .pn-cal-nav { display: flex; align-items: center; gap: 0.85rem; }
+    .pn-cal-nav h2 { font-size: 1.12rem; font-weight: 800; letter-spacing: -0.01em; text-transform: capitalize; margin: 0; color: var(--text-main); }
+    .pn-nav-group {
+        display: inline-flex; align-items: center; background-color: var(--bg-card);
+        border: 1px solid #cbd5e1; border-radius: 9px; overflow: hidden;
+    }
+    .pn-nav-btn {
+        background: transparent; border: none; color: var(--text-main); padding: 0.34rem 0.58rem;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+        font-size: 0.78rem; font-weight: 600; transition: background-color 0.12s ease;
+    }
+    .pn-nav-btn:hover { background-color: var(--bg-card-hover); color: var(--primary); }
+    .pn-nav-today {
+        border-left: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1;
+        padding: 0.34rem 0.75rem;
+    }
+
+    .pn-cal-legend { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; font-size: 0.74rem; color: var(--text-muted); font-weight: 600; }
     .pn-legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
-    .pn-legend-item .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .dot-programada { background: #3b82f6; }
     .dot-proceso { background: #f59e0b; }
     .dot-correccion { background: #ef4444; }
@@ -418,48 +439,63 @@
 
     .pn-cal-weekdays {
         display: grid; grid-template-columns: repeat(7, 1fr);
-        background-color: var(--bg-page); border-bottom: 1px solid var(--border-color);
+        background-color: #e2e8f0; border-bottom: 1px solid #cbd5e1;
+        flex-shrink: 0;
     }
     .pn-cal-weekdays div {
-        padding: 0.6rem 0.5rem; text-align: center; font-size: 0.74rem; font-weight: 700;
-        color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em;
+        padding: 0.46rem 0.5rem; text-align: center; font-size: 0.7rem; font-weight: 800;
+        color: #334155; text-transform: uppercase; letter-spacing: 0.05em;
     }
 
-    .pn-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+    .pn-cal-grid {
+        display: grid; grid-template-columns: repeat(7, 1fr);
+        grid-auto-rows: minmax(92px, 1fr); flex: 1;
+    }
     .pn-cal-cell {
-        min-height: 118px; border-right: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);
-        padding: 0.45rem; display: flex; flex-direction: column; gap: 0.35rem;
-        background-color: var(--bg-card); position: relative; transition: background-color 0.12s ease;
+        border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+        padding: 0.44rem 0.48rem; display: flex; flex-direction: column; gap: 0.3rem;
+        background-color: var(--bg-card); position: relative; transition: background-color 0.14s ease;
     }
     .pn-cal-cell:nth-child(7n) { border-right: none; }
-    .pn-cal-cell.is-other-month { background-color: var(--bg-page); opacity: 0.62; }
-    .pn-cal-cell.is-today { background-color: rgba(37, 99, 235, 0.04); }
+    .pn-cal-cell:nth-child(7n-1), .pn-cal-cell:nth-child(7n) { background-color: #f8fafc; }
+    .pn-cal-cell.is-other-month { background-color: #f1f5f9; }
+    .pn-cal-cell.is-other-month .pn-day-num { color: #94a3b8; font-weight: 500; }
+    .pn-cal-cell.is-today {
+        background: linear-gradient(180deg, rgba(37, 99, 235, 0.09) 0%, rgba(37, 99, 235, 0.02) 100%);
+        box-shadow: inset 0 3px 0 0 var(--primary);
+    }
+    .pn-cal-cell:hover { background-color: rgba(37, 99, 235, 0.04); }
     .pn-cal-cell:hover .pn-day-add-btn { opacity: 1; }
 
-    .pn-cal-day-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.1rem; }
+    .pn-cal-day-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.08rem; }
     .pn-day-num {
-        font-size: 0.8rem; font-weight: 700; color: var(--text-main);
+        font-size: 0.76rem; font-weight: 700; color: var(--text-main);
         width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
     }
-    .pn-cal-cell.is-today .pn-day-num { background-color: var(--primary); color: #ffffff; }
-    .pn-day-add-btn {
-        opacity: 0; background: rgba(37, 99, 235, 0.1); color: var(--primary); border: none;
-        width: 22px; height: 22px; border-radius: 6px; font-size: 0.9rem; font-weight: 700;
-        cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: opacity 0.15s ease;
+    .pn-cal-cell.is-today .pn-day-num {
+        background-color: var(--primary); color: #ffffff;
+        box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
     }
-    .pn-day-add-btn:hover { background: var(--primary); color: #ffffff; }
+    .pn-day-add-btn {
+        opacity: 0; background: var(--bg-card); color: var(--primary); border: 1px solid rgba(37, 99, 235, 0.28);
+        width: 22px; height: 22px; border-radius: 6px; font-size: 0.85rem; font-weight: 700;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all 0.14s ease;
+    }
+    .pn-day-add-btn:hover { background: var(--primary); color: #ffffff; border-color: var(--primary); }
 
     .pn-event-chip {
-        border-radius: 8px; padding: 0.32rem 0.48rem; font-size: 0.72rem; cursor: pointer;
-        border-left: 3px solid #3b82f6; background: rgba(59, 130, 246, 0.1); color: #1e3a8a;
-        display: flex; flex-direction: column; gap: 2px; transition: transform 0.1s ease, box-shadow 0.1s ease;
+        border-radius: 8px; padding: 0.3rem 0.46rem; font-size: 0.7rem; cursor: pointer;
+        border: 1px solid rgba(59, 130, 246, 0.24); border-left: 3.5px solid #3b82f6;
+        background: rgba(59, 130, 246, 0.08); color: #1e3a8a;
+        display: flex; flex-direction: column; gap: 3px;
+        transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
     }
-    .pn-event-chip:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08); }
-    .pn-event-chip.st-EN_PROCESO { border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.12); color: #92400e; }
-    .pn-event-chip.st-CORRECCION { border-left-color: #ef4444; background: rgba(239, 68, 68, 0.13); color: #991b1b; }
-    .pn-event-chip.st-CERRADA { border-left-color: #10b981; background: rgba(16, 185, 129, 0.12); color: #065f46; }
-    .pn-event-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pn-event-meta { font-size: 0.65rem; opacity: 0.85; display: flex; align-items: center; gap: 0.4rem; }
+    .pn-event-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); }
+    .pn-event-chip.st-EN_PROCESO { border-color: rgba(245, 158, 11, 0.28); border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.1); color: #92400e; }
+    .pn-event-chip.st-CORRECCION { border-color: rgba(239, 68, 68, 0.3); border-left-color: #ef4444; background: rgba(239, 68, 68, 0.1); color: #991b1b; }
+    .pn-event-chip.st-CERRADA { border-color: rgba(16, 185, 129, 0.28); border-left-color: #10b981; background: rgba(16, 185, 129, 0.1); color: #065f46; }
+    .pn-event-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+    .pn-event-meta { font-size: 0.64rem; opacity: 0.86; display: flex; align-items: center; gap: 0.45rem; }
 
     /* Tabla Listado */
     .table-container-card {
@@ -715,6 +751,80 @@
         border-radius: 10px; padding: 0.65rem 0.85rem;
     }
     .pv-latest-box.is-corr { background: rgba(239, 68, 68, 0.06); border-color: rgba(239, 68, 68, 0.3); }
+
+    /* Soporte completo de alto contraste para Modo Oscuro */
+    [data-theme="dark"] .pn-top-shell,
+    [data-theme="dark"] .pn-cal-card {
+        border-color: #293548;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+    [data-theme="dark"] .pn-cal-toolbar {
+        background-color: #1b263b;
+        border-bottom-color: #293548;
+    }
+    [data-theme="dark"] .pn-nav-group,
+    [data-theme="dark"] .pn-nav-today {
+        border-color: #334155;
+    }
+    [data-theme="dark"] .pn-cal-weekdays {
+        background-color: #0f172a;
+        border-bottom-color: #293548;
+    }
+    [data-theme="dark"] .pn-cal-weekdays div {
+        color: #94a3b8;
+    }
+    [data-theme="dark"] .pn-cal-cell {
+        background-color: #151f32;
+        border-color: #24324a;
+    }
+    [data-theme="dark"] .pn-cal-cell:nth-child(7n-1),
+    [data-theme="dark"] .pn-cal-cell:nth-child(7n) {
+        background-color: #121b2c;
+    }
+    [data-theme="dark"] .pn-cal-cell.is-other-month {
+        background-color: #0d1422;
+    }
+    [data-theme="dark"] .pn-cal-cell.is-other-month .pn-day-num {
+        color: #475569;
+    }
+    [data-theme="dark"] .pn-cal-cell.is-today {
+        background: linear-gradient(180deg, rgba(59, 130, 246, 0.18) 0%, rgba(59, 130, 246, 0.04) 100%);
+    }
+    [data-theme="dark"] .pn-cal-cell:hover {
+        background-color: #1b2940;
+    }
+    [data-theme="dark"] .pn-event-chip {
+        background: rgba(59, 130, 246, 0.22);
+        border-color: rgba(96, 165, 250, 0.45);
+        border-left-color: #60a5fa;
+        color: #eff6ff;
+    }
+    [data-theme="dark"] .pn-event-chip.st-EN_PROCESO {
+        background: rgba(245, 158, 11, 0.22);
+        border-color: rgba(251, 191, 36, 0.45);
+        border-left-color: #fbbf24;
+        color: #fef3c7;
+    }
+    [data-theme="dark"] .pn-event-chip.st-CORRECCION {
+        background: rgba(239, 68, 68, 0.25);
+        border-color: rgba(248, 113, 113, 0.5);
+        border-left-color: #f87171;
+        color: #fee2e2;
+    }
+    [data-theme="dark"] .pn-event-chip.st-CERRADA {
+        background: rgba(16, 185, 129, 0.22);
+        border-color: rgba(52, 211, 153, 0.45);
+        border-left-color: #34d399;
+        color: #d1fae5;
+    }
+    [data-theme="dark"] .pn-kpi-pill.kpi-month strong { color: #60a5fa; }
+    [data-theme="dark"] .pn-kpi-pill.kpi-corr strong { color: #f87171; }
+    [data-theme="dark"] .pn-kpi-pill.kpi-active strong { color: #fbbf24; }
+    [data-theme="dark"] .pn-kpi-pill.kpi-closed strong { color: #34d399; }
+    [data-theme="dark"] .pn-badge-prog { background: rgba(59, 130, 246, 0.24); color: #bfdbfe; }
+    [data-theme="dark"] .pn-badge-proc { background: rgba(245, 158, 11, 0.24); color: #fde68a; }
+    [data-theme="dark"] .pn-badge-corr { background: rgba(239, 68, 68, 0.26); color: #fecaca; }
+    [data-theme="dark"] .pn-badge-cerr { background: rgba(16, 185, 129, 0.24); color: #a7f3d0; }
 </style>
 @endpush
 
@@ -776,7 +886,9 @@
         if (!grid) return;
 
         const firstDay = new Date(calYear, calMonth - 1, 1);
+        const daysInMonth = new Date(calYear, calMonth, 0).getDate();
         const startOffset = (firstDay.getDay() + 6) % 7; // Lunes = 0
+        const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
         const startDate = new Date(calYear, calMonth - 1, 1 - startOffset);
 
         const eventsByDate = {};
@@ -786,7 +898,7 @@
         });
 
         let html = '';
-        for (let i = 0; i < 42; i++) {
+        for (let i = 0; i < totalCells; i++) {
             const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
             const y = d.getFullYear();
             const m = String(d.getMonth() + 1).padStart(2, '0');
