@@ -126,6 +126,7 @@
                 <h3>
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
                     Conversación y Correcciones <span id="pnd-msgs-count" class="pn-mini-pill">0</span>
+                    <span class="pnd-live-pill" title="Actualización automática en vivo cada 4 segundos"><i class="pnd-live-dot"></i>En vivo</span>
                 </h3>
                 <span id="pnd-chat-corr-pill" class="pn-corr-alert hidden">0 pendiente(s)</span>
             </div>
@@ -758,6 +759,21 @@
     [data-theme="dark"] .pn-corr-tag { color: #fca5a5; }
     [data-theme="dark"] .pn-msg-corr.is-resolved .pn-corr-tag { color: #6ee7b7; }
     [data-theme="dark"] .btn-ws-link { color: #93c5fd; border-color: rgba(96, 165, 250, 0.35); background: rgba(59, 130, 246, 0.18); }
+
+    .pnd-live-pill {
+        display: inline-flex; align-items: center; gap: 5px; font-size: 0.66rem; font-weight: 700;
+        padding: 0.12rem 0.48rem; border-radius: 9999px;
+        background: rgba(16, 185, 129, 0.12); color: #059669;
+    }
+    [data-theme="dark"] .pnd-live-pill { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .pnd-live-dot {
+        width: 7px; height: 7px; border-radius: 50%; background: #10b981; display: inline-block;
+        animation: pndPulse 2s ease-in-out infinite;
+    }
+    @keyframes pndPulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.4; transform: scale(0.8); }
+    }
 </style>
 @endpush
 
@@ -1675,9 +1691,84 @@
         }
     }
 
+    // --- ACTUALIZACIÓN EN VIVO (POLLING INTELIGENTE CADA 4s) ---
+    let livePollBusy = false;
+
+    function getPrenominaSignature(pn) {
+        if (!pn) return '';
+        const msgs = Array.isArray(pn.mensajes) ? pn.mensajes : [];
+        const docs = Array.isArray(pn.adjuntos) ? pn.adjuntos : [];
+        const chk = Array.isArray(pn.checklist) ? pn.checklist : [];
+        const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
+        const resolvedCount = msgs.filter(m => m.tipo === 'CORRECCION' && m.resuelto).length;
+        const chkSig = chk.map(c => c.checked ? '1' : '0').join('');
+        return [
+            pn.estatus,
+            pn.titulo,
+            pn.fecha_cierre,
+            pn.periodo_inicio || '',
+            pn.periodo_fin || '',
+            docs.length,
+            docs.map(d => d.id).join(','),
+            msgs.length,
+            lastMsg ? lastMsg.id : 0,
+            resolvedCount,
+            chkSig
+        ].join('|');
+    }
+
+    async function pollPrenominaLive() {
+        if (livePollBusy || document.visibilityState !== 'visible' || !currentDetailPn?.id) return;
+        livePollBusy = true;
+        try {
+            const resp = await fetch(`/prenomina/${currentDetailPn.id}`, {
+                headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' }
+            });
+            if (!resp.ok) return;
+            const data = await resp.json().catch(() => ({}));
+            if (!data.success || !data.prenomina) return;
+
+            const oldSig = getPrenominaSignature(currentDetailPn);
+            const newSig = getPrenominaSignature(data.prenomina);
+            if (oldSig !== newSig) {
+                const feed = document.getElementById('pnd-chat-feed');
+                const wasNearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90);
+                const prevScrollTop = feed ? feed.scrollTop : 0;
+                const oldEstatus = currentDetailPn.estatus;
+
+                renderDetailPage(data.prenomina);
+
+                if (feed && !wasNearBottom) {
+                    feed.scrollTop = prevScrollTop;
+                }
+                if (oldEstatus !== data.prenomina.estatus) {
+                    loadPrenominaIncidencias();
+                }
+            }
+        } catch (_) {
+            // Silencioso para no molestar en fallos transitorios de red
+        } finally {
+            livePollBusy = false;
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         renderDetailPage(currentDetailPn, true);
         loadPrenominaIncidencias();
+
+        // Atajo Ctrl+Enter para enviar mensaje rápido
+        document.getElementById('pnd-msg-input')?.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                const btn = document.getElementById('pnd-send-btn');
+                if (btn && !btn.disabled) sendDetailMessage(btn);
+            }
+        });
+
+        setInterval(pollPrenominaLive, 4000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') pollPrenominaLive();
+        });
     });
 </script>
 @endpush
