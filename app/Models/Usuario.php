@@ -50,17 +50,18 @@ class Usuario extends Model implements AuthenticatableContract, AuthorizableCont
             || $this->hasPermission('actions.incidencias_aprobar')
             || $this->hasPermission('actions.vacaciones_aprobar')
             || $this->hasPermission('actions.incapacidades_aprobar')
-            || $this->hasPermission('actions.horas_extras_aprobar')
-            // Alcance por tipo de pago (12-15): quien gestiona un grupo VE a todo el personal (con filtro)
-            || $this->hasPermission('actions.personal_quincenal')
-            || $this->hasPermission('actions.personal_semanal');
+            || $this->hasPermission('actions.horas_extras_aprobar');
+        // OJO (12-16): personal_quincenal / personal_semanal NO amplían lo que se ve. Solo LIMITAN sobre
+        // qué grupo se trabaja. Si ampliaran, un Jefe Directo con ambos permisos vería a todo el personal
+        // en vez de solo a su gente (decisión del usuario: RH ve a todos, jefes solo a su equipo).
     }
 
     // ===================== Alcance por tipo de pago (12-15) =====================
-    // En Vacaciones, Incapacidades, Incidencias, Horas Extras y Checadores todos VEN, pero solo pueden
+    // En Vacaciones, Incapacidades, Incidencias, Horas Extras y Checadores solo pueden
     // editar/avanzar el proceso de los empleados cuyo tipo de pago (laborales_empleado.Tipo_Pago) tenga
     // prendido su rol en /roles ("Editar personal Quincenal" / "Editar personal Semanal").
     // Empleado SIN tipo de pago: solo un rol con LOS DOS (decisión del usuario 12-15).
+    // A quién se VE no depende de esto (ver veTodoElPersonal / empleadosACargoIds).
 
     /** Tipos de pago que este usuario puede gestionar, p. ej. ['Quincenal'] o ['Quincenal', 'Semanal']. */
     public function tiposPagoPermitidos(): array
