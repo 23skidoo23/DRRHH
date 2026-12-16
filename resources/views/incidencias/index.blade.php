@@ -520,9 +520,9 @@
                         @forelse($savedIncidents as $inc)
                             <tr id="incident-row-{{ $inc->id }}">
                                 <td>{{ $inc->N_Empleado }}</td>
-                                <td class="font-semibold">{{ $inc->personal->Nombre_Completo }}</td>
-                                <td>{{ $inc->personal->laboral->puesto->Nombre_Puesto ?? '—' }}</td>
-                                <td>{{ $inc->personal->laboral->Fisica ?? '—' }}</td>
+                                <td class="font-semibold">{{ $inc->Nombre_Completo ?: 'Empleado #' . $inc->N_Empleado }}</td>
+                                <td>{{ $inc->Nombre_Puesto ?: '—' }}</td>
+                                <td>{{ $inc->Fisica ?: '—' }}</td>
                                 <td>{{ \Carbon\Carbon::parse($inc->Fecha)->format('d/m/Y') }}</td>
                                 <td>
                                     <span class="event-type-pill @if($inc->Tipo_Incidencia === 'Retardo') pill-retardo @elseif($inc->Tipo_Incidencia === 'Falta') pill-falta @elseif($inc->Tipo_Incidencia === 'Asistencia') pill-asistencia @else pill-justificado @endif">

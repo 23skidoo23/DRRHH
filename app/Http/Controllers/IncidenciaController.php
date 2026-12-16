@@ -46,15 +46,28 @@ class IncidenciaController extends Controller
         $start_date = $request->input('start_date', $hoyMx->copy()->startOfMonth()->toDateString());
         $end_date = $request->input('end_date', $hoyMx->copy()->endOfMonth()->toDateString());
 
-        $savedIncidentsQuery = Incidencia::with('personal.laboral.puesto')
-            ->where('Incidencia_Activa', 1)
-            ->whereBetween('Fecha', [$start_date, $end_date]);
+        $savedIncidentsQuery = DB::table('incidencias')
+            ->leftJoin('personales', 'incidencias.N_Empleado', '=', 'personales.N_Empleado')
+            ->leftJoin('laborales_empleado', 'incidencias.N_Empleado', '=', 'laborales_empleado.N_Empleado')
+            ->leftJoin('puestos', 'laborales_empleado.ID_Puesto', '=', 'puestos.ID')
+            ->where('incidencias.Incidencia_Activa', 1)
+            ->whereBetween('incidencias.Fecha', [$start_date, $end_date]);
         if ($empleadosPermitidos !== null) {
-            $savedIncidentsQuery->whereIn('N_Empleado', $empleadosPermitidos);
+            $savedIncidentsQuery->whereIn('incidencias.N_Empleado', $empleadosPermitidos);
         }
         $savedIncidents = $savedIncidentsQuery
-            ->orderBy('Fecha', 'desc')
-            ->orderBy('N_Empleado', 'asc')
+            ->select([
+                'incidencias.id',
+                'incidencias.N_Empleado',
+                'incidencias.Fecha',
+                'incidencias.Tipo_Incidencia',
+                'incidencias.Fecha_Creacion',
+                'personales.Nombre_Completo',
+                'puestos.Nombre_Puesto',
+                'laborales_empleado.Fisica',
+            ])
+            ->orderBy('incidencias.Fecha', 'desc')
+            ->orderBy('incidencias.N_Empleado', 'asc')
             ->get();
 
         // Puertas de HikCentral (solo verificamos si está configurado para la sincronización de la Matriz)

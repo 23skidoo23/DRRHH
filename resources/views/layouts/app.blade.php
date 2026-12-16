@@ -858,30 +858,41 @@
                 <span>Prenómina</span>
             </a>
 
-            <!-- 13. Asistencias y Checadores (Desplegable en Acordeón) -->
+            <!-- 12.6 Incidencias y Asistencias -->
+            <a href="{{ route('incidencias.index') }}" class="menu-item {{ Request::is('incidencias*') && !Request::is('incidencias/reportes*') ? 'active' : '' }}" data-perm="modules.incidencias">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 11l3 3L22 4"></path>
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                </svg>
+                <span>Incidencias</span>
+            </a>
+
+            <!-- 12.7 Horas Extras -->
+            <a href="{{ route('horas-extras.index') }}" class="menu-item {{ Request::is('horas-extras*') ? 'active' : '' }}" data-perm="modules.horas_extras">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <span>Horas Extras</span>
+            </a>
+
+            <!-- 13. Asistencias y Relojes (Desplegable en Acordeón) -->
             <div class="menu-item-group" style="display: flex; flex-direction: column;">
-                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('incidencias*') || Request::is('horas-extras*') || Request::is('checadores*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.incidencias,modules.horas_extras,modules.checadores">
+                <a href="javascript:void(0)" class="menu-item menu-parent-toggle {{ Request::is('incidencias/reportes*') || Request::is('checadores*') ? 'active parent-active' : '' }}" onclick="toggleSidebarMenu(this)" data-perm="modules.incidencias,modules.checadores">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="menu-icon">
-                        <circle cx="12" cy="12" r="10"></circle>
-                        <polyline points="12 6 12 12 14 14"></polyline>
+                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                        <line x1="8" y1="21" x2="16" y2="21"></line>
+                        <line x1="12" y1="17" x2="12" y2="21"></line>
                     </svg>
                     <span>Asistencias y Relojes</span>
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="menu-chevron">
                         <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>
                 </a>
-                <div class="menu-subitems {{ Request::is('incidencias*') || Request::is('horas-extras*') || Request::is('checadores*') ? '' : 'hidden' }}">
-                    <a href="{{ route('incidencias.index') }}" class="menu-item menu-subitem {{ Request::is('incidencias*') && !Request::is('incidencias/reportes*') ? 'active' : '' }}" data-perm="modules.incidencias">
-                        <span class="subitem-bullet"></span>
-                        <span>Incidencias y Asistencias</span>
-                    </a>
+                <div class="menu-subitems {{ Request::is('incidencias/reportes*') || Request::is('checadores*') ? '' : 'hidden' }}">
                     <a href="{{ route('incidencias.reportes') }}" class="menu-item menu-subitem {{ Request::is('incidencias/reportes*') ? 'active' : '' }}" data-perm="modules.incidencias">
                         <span class="subitem-bullet"></span>
                         <span>Reportes de Asistencia</span>
-                    </a>
-                    <a href="{{ route('horas-extras.index') }}" class="menu-item menu-subitem {{ Request::is('horas-extras*') ? 'active' : '' }}" data-perm="modules.horas_extras">
-                        <span class="subitem-bullet"></span>
-                        <span>Horas Extras</span>
                     </a>
                     <a href="{{ route('checadores.hikcentral.index') }}" class="menu-item menu-subitem {{ Request::is('checadores-hikcentral*') ? 'active' : '' }}" data-perm="modules.checadores">
                         <span class="subitem-bullet"></span>
