@@ -551,7 +551,7 @@
         position: fixed;
         inset: 0;
         background-color: rgba(15, 23, 42, 0.6);
-        backdrop-filter: blur(4px);
+        /* sin backdrop-filter (12-16): desenfocar páginas grandes hacía muy lentos los modales */
         align-items: center;
         justify-content: center;
         z-index: 200;
@@ -630,7 +630,7 @@
         position: fixed;
         inset: 0;
         background-color: rgba(15, 23, 42, 0.65);
-        backdrop-filter: blur(6px);
+        /* sin backdrop-filter (12-16): desenfocar páginas grandes hacía muy lentos los modales */
         align-items: center;
         justify-content: center;
         z-index: 250;

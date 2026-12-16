@@ -649,7 +649,7 @@
 
     /* Modales */
     .modal-overlay {
-        position: fixed; inset: 0; background-color: rgba(0, 0, 0, 0.52); backdrop-filter: blur(4px);
+        position: fixed; inset: 0; background-color: rgba(0, 0, 0, 0.52); /* sin backdrop-filter (12-16): desenfocar páginas grandes hacía muy lentos los modales */
         z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1.25rem;
     }
     .modal-content {
