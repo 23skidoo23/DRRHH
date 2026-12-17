@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\HistorialCambio;
 use App\Models\Incapacidad;
+use App\Models\IncapacidadDocumento;
 use App\Models\Incidencia;
 use App\Models\LaboralEmpleado;
 use App\Models\Personal;
@@ -12,6 +13,9 @@ use Carbon\Carbon;
 use App\Http\Controllers\Concerns\ValidaTipoPago;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -170,6 +174,8 @@ class IncapacidadController extends Controller
             'fecha_fin'    => ['required', 'date', 'after_or_equal:fecha_inicio'],
             'total_dias'   => ['required', 'integer', 'min:1', 'max:365'],
             'archivo'      => ['nullable', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,doc,docx'],
+            // Fases (12-17): tipo del documento inicial (ST7 / CERT_INICIAL / OTRO). Opcional: si no llega se elige solo
+            'tipo_documento' => ['nullable', 'string', Rule::in(array_keys(IncapacidadDocumento::TIPOS))],
         ], [
             'n_empleado.required'      => 'Selecciona un empleado.',
             'descripcion.required'     => 'Selecciona el tipo de incapacidad.',
@@ -223,18 +229,22 @@ class IncapacidadController extends Controller
             ], 422);
         }
 
+        // Validar el tipo de documento inicial contra los permitidos para este tipo de incapacidad (12-17)
+        $permitidosInicio = Incapacidad::documentosPermitidos($validated['descripcion'], Incapacidad::FASE_INICIO);
+        $tipoDocInicial = $validated['tipo_documento'] ?? array_key_first($permitidosInicio);
+        if (!isset($permitidosInicio[$tipoDocInicial])) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Ese tipo de documento no corresponde al inicio de esta incapacidad.',
+            ], 422);
+        }
+
         // Guardar archivo opcional en la misma carpeta del legacy (compatible con el Expediente)
         $rutaDocumento = '';
+        $nombreOriginal = null;
         if ($request->hasFile('archivo')) {
-            $archivo = $request->file('archivo');
-            $carpeta = rtrim((string) config('legacy.path'), '/') . '/RH/Incapacidades';
-            if (!is_dir($carpeta)) {
-                @mkdir($carpeta, 0755, true);
-            }
-            $ext = strtolower($archivo->getClientOriginalExtension());
-            $nombreArchivo = uniqid("empleado_{$nEmpleado}_incapacidad") . '.' . $ext;
-            $archivo->move($carpeta, $nombreArchivo);
-            $rutaDocumento = 'RH/Incapacidades/' . $nombreArchivo;
+            $nombreOriginal = $request->file('archivo')->getClientOriginalName();
+            $rutaDocumento = $this->guardarArchivo($request->file('archivo'), $nEmpleado);
         }
 
         $user = auth()->user();
@@ -249,12 +259,18 @@ class IncapacidadController extends Controller
             'Fecha_Fin'        => $fechaFin,
             'Total_Dias'       => $totalDias,
             'Estatus'          => Incapacidad::ESTATUS_PENDIENTE,
+            'Fase'             => Incapacidad::FASE_INICIO,
             'Solicitante'      => (string) ($user?->ID ?? '0'),
             'Fecha_Solicitud'  => $ahoraMx,
             'VoBo_Jefe_Por'    => null,
             'VoBo_Jefe_Nombre' => null,
             'VoBo_Jefe_Fecha'  => null,
         ]);
+
+        // El archivo inicial también queda en incapacidad_documentos (Ruta_Documento se conserva por el legacy)
+        if ($rutaDocumento !== '') {
+            $this->registrarDocumento($incapacidad, Incapacidad::FASE_INICIO, $tipoDocInicial, $rutaDocumento, $nombreOriginal);
+        }
 
         $mensaje = $jefeDirectoId !== null
             ? 'Solicitud de incapacidad enviada. Primero requiere el visto bueno del Jefe Directo y después la aprobación final de RH.'
@@ -619,6 +635,491 @@ class IncapacidadController extends Controller
                 'total_dias_aprobados' => $totalDiasAprobados,
             ],
             'historial' => $historial,
+        ]);
+    }
+
+    /* =====================================================================
+     * FASES DE INCAPACIDAD (12-17): INICIO → EXTENSION (0..n) → FIN
+     * Basado en IMSS: ST-7 (inicio riesgo de trabajo), certificados subsecuentes (extensión)
+     * y ST-2 / certificado de alta (fin). Función nueva, no existe en el legacy.
+     * - Cada extensión es una fila nueva ligada al INICIO (Incapacidad_Origen_ID) y pasa por el
+     *   mismo flujo PENDIENTE → VoBo jefe → RH (decisión del usuario).
+     * - FIN no crea fila: llena Fecha_Alta en el INICIO y recorta los días si el alta llega antes.
+     * - Documentos: RH (todos) y jefe directo (solo su gente) pueden subirlos en cada fase.
+     * ===================================================================== */
+
+    /**
+     * Detalle de un caso (inicio + extensiones + documentos) para el modal de la bandeja.
+     * Acepta el ID de cualquier fila del caso.
+     */
+    public function caso(int $id): JsonResponse
+    {
+        $inicio = $this->inicioDelCaso($id, false);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+
+        $filas = $this->filasDelCaso($inicio)->load('documentos');
+        $estado = $this->estadoCaso($inicio, $filas);
+        $legacyUrl = rtrim((string) config('legacy.url', ''), '/');
+
+        $docToArray = fn (IncapacidadDocumento $d) => [
+            'id'          => $d->ID,
+            'fase'        => $d->Fase,
+            'tipo'        => $d->Tipo_Documento,
+            'tipo_label'  => IncapacidadDocumento::etiquetaTipo($d->Tipo_Documento),
+            'nombre'      => $d->Nombre_Original ?: basename((string) $d->Ruta),
+            'url'         => $legacyUrl !== '' ? $legacyUrl . '/' . ltrim((string) $d->Ruta, '/') : '',
+            'subido_por'  => $d->Subido_Nombre ?: '—',
+            'fecha'       => $d->Fecha_Subida ? $d->Fecha_Subida->format('d/m/Y H:i') : '',
+        ];
+
+        $fases = $filas->map(function (Incapacidad $inc) use ($docToArray, $legacyUrl) {
+            // Documentos de esta fila sin la fase FIN (esos se muestran aparte, en "Alta")
+            $docs = $inc->documentos->where('Fase', '!=', Incapacidad::FASE_FIN)->map($docToArray)->values();
+
+            // Filas viejas o del legacy: el documento solo está en Ruta_Documento, se muestra igual
+            if ($docs->isEmpty() && !empty($inc->Ruta_Documento) && $legacyUrl !== '') {
+                $docs->push([
+                    'id' => null, 'fase' => $inc->Fase ?: Incapacidad::FASE_INICIO, 'tipo' => 'OTRO',
+                    'tipo_label' => 'Documento de la solicitud', 'nombre' => basename((string) $inc->Ruta_Documento),
+                    'url' => $legacyUrl . '/' . ltrim((string) $inc->Ruta_Documento, '/'),
+                    'subido_por' => '—', 'fecha' => '',
+                ]);
+            }
+
+            return [
+                'id'           => $inc->ID,
+                'fase'         => $inc->Fase ?: Incapacidad::FASE_INICIO,
+                'estatus'      => $inc->Estatus,
+                'fecha_inicio' => Carbon::parse($inc->Fecha_Inicio)->format('d/m/Y'),
+                'fecha_fin'    => Carbon::parse($inc->Fecha_Fin)->format('d/m/Y'),
+                'total_dias'   => (int) $inc->Total_Dias,
+                'motivo_rechazo' => $inc->Motivo_Rechazo ?: '',
+                'documentos'   => $docs,
+            ];
+        })->values();
+
+        $docsFin = $filas->flatMap(fn ($inc) => $inc->documentos)
+            ->where('Fase', Incapacidad::FASE_FIN)->map($docToArray)->values();
+
+        return response()->json([
+            'success' => true,
+            'caso'    => [
+                'id'              => $inicio->ID,
+                'n_empleado'      => (int) $inicio->N_Empleado,
+                'nombre'          => $inicio->personal?->Nombre_Completo ?: "#{$inicio->N_Empleado}",
+                'tipo'            => $inicio->Descripcion,
+                'tipo_label'      => Incapacidad::etiquetaTipo($inicio->Descripcion),
+                'riesgo_trabajo'  => Incapacidad::esRiesgoTrabajo($inicio->Descripcion),
+                'fecha_alta'      => $inicio->Fecha_Alta ? $inicio->Fecha_Alta->format('d/m/Y') : '',
+                'finalizado'      => $estado['finalizado'],
+                'total_dias'      => (int) $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO)->sum('Total_Dias'),
+                'puede_extender'  => $estado['puede_extender'],
+                'puede_finalizar' => $estado['puede_finalizar'],
+                'motivo_bloqueo'  => $estado['motivo_bloqueo'],
+                // Primer día de la siguiente extensión (día después de la última fase aprobada)
+                'siguiente_inicio'=> $estado['siguiente_inicio']?->toDateString(),
+                'documentos_fin'  => $docsFin,
+                // Catálogo de documentos por fase para los <select> del modal
+                'documentos_permitidos' => [
+                    Incapacidad::FASE_INICIO    => Incapacidad::documentosPermitidos($inicio->Descripcion, Incapacidad::FASE_INICIO),
+                    Incapacidad::FASE_EXTENSION => Incapacidad::documentosPermitidos($inicio->Descripcion, Incapacidad::FASE_EXTENSION),
+                    Incapacidad::FASE_FIN       => Incapacidad::documentosPermitidos($inicio->Descripcion, Incapacidad::FASE_FIN),
+                ],
+            ],
+            'fases' => $fases,
+        ]);
+    }
+
+    /**
+     * Extender: crea una fila EXTENSION en PENDIENTE que empieza el día después de la última fase aprobada.
+     * Pasa por el mismo flujo que una solicitud nueva (VoBo jefe → RH).
+     */
+    public function extender(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'fecha_fin'      => ['required', 'date'],
+            'archivo'        => ['nullable', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,doc,docx'],
+            'tipo_documento' => ['nullable', 'string', Rule::in(array_keys(IncapacidadDocumento::TIPOS))],
+        ], [
+            'fecha_fin.required'   => 'Selecciona la nueva fecha de fin.',
+            'archivo.extensions'   => 'El documento debe ser PDF, imagen (JPG/PNG) o Word (DOC/DOCX).',
+        ]);
+
+        $inicio = $this->inicioDelCaso($id, true);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+
+        $filas = $this->filasDelCaso($inicio);
+        $estado = $this->estadoCaso($inicio, $filas);
+        if (!$estado['puede_extender']) {
+            return response()->json(['success' => false, 'error' => $estado['motivo_bloqueo']], 422);
+        }
+
+        $permitidos = Incapacidad::documentosPermitidos($inicio->Descripcion, Incapacidad::FASE_EXTENSION);
+        $tipoDoc = $validated['tipo_documento'] ?? array_key_first($permitidos);
+        if (!isset($permitidos[$tipoDoc])) {
+            return response()->json(['success' => false, 'error' => 'Ese tipo de documento no corresponde a una extensión.'], 422);
+        }
+
+        // La extensión siempre es continua: empieza el día siguiente a la última fase aprobada
+        $nuevoInicio = $estado['siguiente_inicio'];
+        $nuevoFin = Carbon::parse($validated['fecha_fin'])->startOfDay();
+        if ($nuevoFin->lt($nuevoInicio)) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'La extensión empieza el ' . $nuevoInicio->format('d/m/Y') . '; la fecha de fin debe ser ese día o después.',
+            ], 422);
+        }
+
+        // Días naturales, contando ambos extremos (igual que la solicitud inicial)
+        $totalDias = (int) $nuevoInicio->diffInDays($nuevoFin) + 1;
+        if ($totalDias > 365) {
+            return response()->json(['success' => false, 'error' => 'La extensión no puede ser mayor a 365 días.'], 422);
+        }
+
+        $traslape = Incapacidad::where('N_Empleado', $inicio->N_Empleado)
+            ->whereIn('Estatus', [Incapacidad::ESTATUS_PENDIENTE, Incapacidad::ESTATUS_APROBADO])
+            ->whereRaw('NOT (Fecha_Fin < ? OR Fecha_Inicio > ?)', [$nuevoInicio->toDateString(), $nuevoFin->toDateString()])
+            ->first();
+        if ($traslape) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'El empleado ya tiene otra incapacidad ' . $traslape->Estatus . ' en esas fechas (ID ' . $traslape->ID . ').',
+            ], 422);
+        }
+
+        $rutaDocumento = '';
+        $nombreOriginal = null;
+        if ($request->hasFile('archivo')) {
+            $nombreOriginal = $request->file('archivo')->getClientOriginalName();
+            $rutaDocumento = $this->guardarArchivo($request->file('archivo'), (int) $inicio->N_Empleado);
+        }
+
+        $user = auth()->user();
+        $ahoraMx = now('America/Mexico_City');
+
+        $extension = Incapacidad::create([
+            'N_Empleado'            => $inicio->N_Empleado,
+            'Descripcion'           => $inicio->Descripcion, // mismo tipo que el caso
+            'Ruta_Documento'        => $rutaDocumento,       // el legacy la ve como una incapacidad normal
+            'Fecha_Inicio'          => $nuevoInicio->toDateString(),
+            'Fecha_Fin'             => $nuevoFin->toDateString(),
+            'Total_Dias'            => $totalDias,
+            'Estatus'               => Incapacidad::ESTATUS_PENDIENTE,
+            'Fase'                  => Incapacidad::FASE_EXTENSION,
+            'Incapacidad_Origen_ID' => $inicio->ID,
+            'Solicitante'           => (string) ($user?->ID ?? '0'),
+            'Fecha_Solicitud'       => $ahoraMx,
+        ]);
+
+        if ($rutaDocumento !== '') {
+            $this->registrarDocumento($extension, Incapacidad::FASE_EXTENSION, $tipoDoc, $rutaDocumento, $nombreOriginal);
+        }
+
+        HistorialCambio::create([
+            'Usuario_ID' => $user?->ID,
+            'N_Empleado' => $inicio->N_Empleado,
+            'Cambio'     => 'Extensión de incapacidad solicitada (' . $nuevoInicio->format('d/m/Y') . ' al '
+                . $nuevoFin->format('d/m/Y') . ", {$totalDias} día(s)). Caso #{$inicio->ID}.",
+            'Fecha_Hora' => $ahoraMx,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Extensión enviada. Pasa por el mismo flujo: visto bueno del Jefe Directo y aprobación de RH.',
+            'incapacidad' => $extension,
+        ]);
+    }
+
+    /**
+     * Finalizar (alta): llena Fecha_Alta en el INICIO. Fecha_Alta = día en que la persona regresa a trabajar.
+     * Si regresa antes de lo aprobado se recortan las fases (decisión del usuario) para no pagar días de más.
+     */
+    public function finalizar(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'fecha_alta'     => ['required', 'date'],
+            'archivo'        => ['nullable', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,doc,docx'],
+            'tipo_documento' => ['nullable', 'string', Rule::in(array_keys(IncapacidadDocumento::TIPOS))],
+        ], [
+            'fecha_alta.required' => 'Selecciona la fecha de alta (día en que regresa a trabajar).',
+            'archivo.extensions'  => 'El documento debe ser PDF, imagen (JPG/PNG) o Word (DOC/DOCX).',
+        ]);
+
+        $inicio = $this->inicioDelCaso($id, true);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+
+        $filas = $this->filasDelCaso($inicio);
+        $estado = $this->estadoCaso($inicio, $filas);
+        if (!$estado['puede_finalizar']) {
+            return response()->json(['success' => false, 'error' => $estado['motivo_bloqueo']], 422);
+        }
+
+        $permitidos = Incapacidad::documentosPermitidos($inicio->Descripcion, Incapacidad::FASE_FIN);
+        $tipoDoc = $validated['tipo_documento'] ?? array_key_first($permitidos);
+        if (!isset($permitidos[$tipoDoc])) {
+            return response()->json(['success' => false, 'error' => 'Ese tipo de documento no corresponde al alta de esta incapacidad.'], 422);
+        }
+
+        $alta = Carbon::parse($validated['fecha_alta'])->startOfDay();
+        $primerDia = Carbon::parse($inicio->Fecha_Inicio)->startOfDay();
+        $siguienteInicio = $estado['siguiente_inicio']; // día después de la última fase aprobada
+
+        if ($alta->lte($primerDia)) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'La fecha de alta debe ser posterior al inicio de la incapacidad (' . $primerDia->format('d/m/Y') . ').',
+            ], 422);
+        }
+        if ($alta->gt($siguienteInicio)) {
+            // Habría días sin cubrir entre el fin aprobado y el alta: eso es una extensión, no un alta
+            return response()->json([
+                'success' => false,
+                'error'   => 'Lo aprobado cubre hasta el ' . $siguienteInicio->copy()->subDay()->format('d/m/Y')
+                    . '. Si el alta es después del ' . $siguienteInicio->format('d/m/Y') . ', primero registra una extensión.',
+            ], 422);
+        }
+
+        $ultimoDia = $alta->copy()->subDay(); // último día de incapacidad
+        $user = auth()->user();
+        $ahoraMx = now('America/Mexico_City');
+        $nombreUsuario = $user?->Nombre ?: ($user?->Username ?: 'Usuario');
+        $cambios = [];
+        $avisoNomina = false;
+
+        DB::transaction(function () use ($filas, $inicio, $alta, $ultimoDia, $ahoraMx, $user, $nombreUsuario, &$cambios, &$avisoNomina) {
+            foreach ($filas->where('Estatus', Incapacidad::ESTATUS_APROBADO) as $fila) {
+                $fi = Carbon::parse($fila->Fecha_Inicio)->startOfDay();
+                $ff = Carbon::parse($fila->Fecha_Fin)->startOfDay();
+
+                if ($fi->gt($ultimoDia)) {
+                    // La fase completa queda después del alta: se deja sin efecto (no se borra, queda el rastro)
+                    $datos = [
+                        'Estatus'         => Incapacidad::ESTATUS_RECHAZADO,
+                        'Motivo_Rechazo'  => 'Sin efecto: alta anticipada el ' . $alta->format('d/m/Y') . '.',
+                        'Revisado_Por'    => $user?->ID,
+                        'Revisado_Nombre' => $nombreUsuario,
+                        'Fecha_Revision'  => $ahoraMx,
+                    ];
+                    $cambios[] = "fase #{$fila->ID} sin efecto";
+                } elseif ($ff->gt($ultimoDia)) {
+                    // Recortar al día anterior al alta
+                    $datos = [
+                        'Fecha_Fin'  => $ultimoDia->toDateString(),
+                        'Total_Dias' => (int) $fi->diffInDays($ultimoDia) + 1,
+                    ];
+                    $cambios[] = "fase #{$fila->ID} recortada al " . $ultimoDia->format('d/m/Y');
+                } else {
+                    continue;
+                }
+
+                // Si ya se había capturado en nóminas, vuelve a pendiente para que lo corrijan
+                if ($fila->Subido_Nomina) {
+                    $datos += ['Subido_Nomina' => false, 'Nomina_Por' => null, 'Nomina_Nombre' => null, 'Nomina_Fecha' => null];
+                    $avisoNomina = true;
+                }
+
+                $fila->update($datos);
+            }
+
+            $inicio->update(['Fecha_Alta' => $alta->toDateString()]);
+        });
+
+        if ($request->hasFile('archivo')) {
+            $ruta = $this->guardarArchivo($request->file('archivo'), (int) $inicio->N_Empleado);
+            $this->registrarDocumento($inicio, Incapacidad::FASE_FIN, $tipoDoc, $ruta, $request->file('archivo')->getClientOriginalName());
+        }
+
+        $detalle = $cambios ? ' Ajustes: ' . implode('; ', $cambios) . '.' : '';
+        HistorialCambio::create([
+            'Usuario_ID' => $user?->ID,
+            'N_Empleado' => $inicio->N_Empleado,
+            'Cambio'     => "Incapacidad finalizada (caso #{$inicio->ID}), alta el " . $alta->format('d/m/Y') . ".{$detalle}",
+            'Fecha_Hora' => $ahoraMx,
+        ]);
+
+        $mensaje = 'Incapacidad finalizada con alta el ' . $alta->format('d/m/Y') . '.';
+        if ($cambios) {
+            $mensaje .= ' Se ajustaron los días porque el alta fue antes de lo aprobado.';
+        }
+        if ($avisoNomina) {
+            $mensaje .= ' Ojo: había días ya capturados en nóminas; quedaron como pendientes para corregirlos.';
+        }
+
+        return response()->json(['success' => true, 'message' => $mensaje]);
+    }
+
+    /**
+     * Sube un documento a una fase del caso (RH a todos, jefe directo solo a su gente).
+     * fase = INICIO / EXTENSION (se sube a esa fila) o FIN (solo si el caso ya se finalizó; se liga al INICIO).
+     */
+    public function subirDocumento(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'archivo'        => ['required', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,doc,docx'],
+            'tipo_documento' => ['required', 'string', Rule::in(array_keys(IncapacidadDocumento::TIPOS))],
+            'fase'           => ['required', 'string', Rule::in([Incapacidad::FASE_INICIO, Incapacidad::FASE_EXTENSION, Incapacidad::FASE_FIN])],
+        ], [
+            'archivo.required'    => 'Selecciona el archivo a subir.',
+            'archivo.extensions'  => 'El documento debe ser PDF, imagen (JPG/PNG) o Word (DOC/DOCX).',
+        ]);
+
+        $inicio = $this->inicioDelCaso($id, true);
+        if ($inicio instanceof JsonResponse) {
+            return $inicio;
+        }
+
+        $fase = $validated['fase'];
+        if ($fase === Incapacidad::FASE_FIN) {
+            if ($inicio->Fecha_Alta === null) {
+                return response()->json(['success' => false, 'error' => 'Primero finaliza el caso para subir el documento de alta.'], 422);
+            }
+            $destino = $inicio;
+        } else {
+            $destino = Incapacidad::find($id);
+            if (($destino->Fase ?: Incapacidad::FASE_INICIO) !== $fase) {
+                return response()->json(['success' => false, 'error' => 'La fase indicada no corresponde a este registro.'], 422);
+            }
+            if ($destino->Estatus === Incapacidad::ESTATUS_RECHAZADO) {
+                return response()->json(['success' => false, 'error' => 'No se pueden subir documentos a una fase rechazada.'], 422);
+            }
+        }
+
+        $permitidos = Incapacidad::documentosPermitidos($inicio->Descripcion, $fase);
+        if (!isset($permitidos[$validated['tipo_documento']])) {
+            return response()->json(['success' => false, 'error' => 'Ese tipo de documento no corresponde a esta fase.'], 422);
+        }
+
+        $ruta = $this->guardarArchivo($request->file('archivo'), (int) $inicio->N_Empleado);
+        $documento = $this->registrarDocumento($destino, $fase, $validated['tipo_documento'], $ruta, $request->file('archivo')->getClientOriginalName());
+
+        // Si la fila no tenía documento, se llena Ruta_Documento para que el legacy/Expediente también lo vea
+        if ($fase !== Incapacidad::FASE_FIN && empty($destino->Ruta_Documento)) {
+            $destino->update(['Ruta_Documento' => $ruta]);
+        }
+
+        HistorialCambio::create([
+            'Usuario_ID' => auth()->id(),
+            'N_Empleado' => $inicio->N_Empleado,
+            'Cambio'     => 'Documento de incapacidad subido (' . IncapacidadDocumento::etiquetaTipo($validated['tipo_documento'])
+                . ", fase {$fase}, caso #{$inicio->ID}).",
+            'Fecha_Hora' => now('America/Mexico_City'),
+        ]);
+
+        return response()->json([
+            'success'   => true,
+            'message'   => 'Documento subido.',
+            'documento' => $documento,
+        ]);
+    }
+
+    /* ---------------- Ayudantes de fases (privados) ---------------- */
+
+    /**
+     * Busca la fila INICIO del caso a partir del ID de cualquier fila y revisa permisos:
+     * alcance (jefe directo solo su gente) y, si es para modificar, el candado de tipo de pago.
+     */
+    private function inicioDelCaso(int $id, bool $paraModificar): Incapacidad|JsonResponse
+    {
+        $fila = Incapacidad::find($id);
+        if (!$fila) {
+            return response()->json(['success' => false, 'error' => 'Incapacidad no encontrada.'], 404);
+        }
+
+        $inicio = $fila->Incapacidad_Origen_ID ? Incapacidad::find($fila->Incapacidad_Origen_ID) : $fila;
+        if (!$inicio) {
+            return response()->json(['success' => false, 'error' => 'No se encontró el inicio de este caso.'], 404);
+        }
+
+        $empleadosPermitidos = auth()->user()?->empleadosACargoIds();
+        if ($empleadosPermitidos !== null && !in_array((int) $inicio->N_Empleado, $empleadosPermitidos, true)) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Solo puedes gestionar incapacidades de empleados de los cuales eres jefe directo.',
+            ], 403);
+        }
+
+        if ($paraModificar && ($bloqueo = $this->bloqueoTipoPago((int) $inicio->N_Empleado))) {
+            return $bloqueo;
+        }
+
+        return $inicio;
+    }
+
+    /** Todas las filas del caso (INICIO + EXTENSIONes) en orden de fechas */
+    private function filasDelCaso(Incapacidad $inicio): Collection
+    {
+        return Incapacidad::where('ID', $inicio->ID)
+            ->orWhere('Incapacidad_Origen_ID', $inicio->ID)
+            ->orderBy('Fecha_Inicio')
+            ->orderBy('ID')
+            ->get();
+    }
+
+    /**
+     * Qué se puede hacer con el caso ahora.
+     * Extender/finalizar solo si: no está finalizado, no hay una fase PENDIENTE y hay al menos una fase APROBADA.
+     */
+    private function estadoCaso(Incapacidad $inicio, Collection $filas): array
+    {
+        $finalizado = $inicio->Fecha_Alta !== null;
+        $hayPendiente = $filas->contains(fn ($f) => $f->Estatus === Incapacidad::ESTATUS_PENDIENTE);
+        $aprobadas = $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO);
+
+        $motivo = '';
+        if ($finalizado) {
+            $motivo = 'El caso ya está finalizado (alta el ' . $inicio->Fecha_Alta->format('d/m/Y') . ').';
+        } elseif ($hayPendiente) {
+            $motivo = 'Hay una fase pendiente de aprobar. Primero debe aprobarse o rechazarse.';
+        } elseif ($aprobadas->isEmpty()) {
+            $motivo = 'El caso no tiene fases aprobadas.';
+        }
+
+        $ultimoFin = $aprobadas->max('Fecha_Fin');
+        $siguienteInicio = $ultimoFin ? Carbon::parse($ultimoFin)->startOfDay()->addDay() : null;
+
+        return [
+            'finalizado'       => $finalizado,
+            'puede_extender'   => $motivo === '',
+            'puede_finalizar'  => $motivo === '',
+            'motivo_bloqueo'   => $motivo,
+            'siguiente_inicio' => $siguienteInicio,
+        ];
+    }
+
+    /** Guarda el archivo en la carpeta del legacy (RH/Incapacidades) y regresa la ruta relativa */
+    private function guardarArchivo(UploadedFile $archivo, int $nEmpleado): string
+    {
+        $carpeta = rtrim((string) config('legacy.path'), '/') . '/RH/Incapacidades';
+        if (!is_dir($carpeta)) {
+            @mkdir($carpeta, 0755, true);
+        }
+        $ext = strtolower($archivo->getClientOriginalExtension());
+        $nombreArchivo = uniqid("empleado_{$nEmpleado}_incapacidad") . '.' . $ext;
+        $archivo->move($carpeta, $nombreArchivo);
+
+        return 'RH/Incapacidades/' . $nombreArchivo;
+    }
+
+    /** Registra el documento en incapacidad_documentos con quién lo subió y cuándo */
+    private function registrarDocumento(Incapacidad $incapacidad, string $fase, string $tipo, string $ruta, ?string $nombreOriginal): IncapacidadDocumento
+    {
+        $user = auth()->user();
+
+        return IncapacidadDocumento::create([
+            'Incapacidad_ID'  => $incapacidad->ID,
+            'Fase'            => $fase,
+            'Tipo_Documento'  => $tipo,
+            'Ruta'            => $ruta,
+            'Nombre_Original' => $nombreOriginal,
+            'Subido_Por'      => $user?->ID,
+            'Subido_Nombre'   => $user?->Nombre ?: ($user?->Username ?: 'Usuario'),
+            'Fecha_Subida'    => now('America/Mexico_City'),
         ]);
     }
 }
