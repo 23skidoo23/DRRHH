@@ -757,6 +757,9 @@
                     <button type="button" id="caso-btn-extender" class="btn-primary-action hidden" onclick="extenderIncCaso()" style="padding: 0.48rem 0.95rem; font-size: 0.82rem;">
                         + Extender
                     </button>
+                @endcan
+                {{-- Finalizar (alta) solo RH / Admin (decisión del usuario 12-17) --}}
+                @can('actions.incapacidades_aprobar')
                     <button type="button" id="caso-btn-finalizar" class="btn-finalizar-inc hidden" onclick="finalizarIncCaso()">
                         ✓ Finalizar (alta)
                     </button>
@@ -1649,6 +1652,7 @@
         }
     @endphp
     const PUEDE_GESTIONAR_FASES_INC = @json(auth()->user()->can('actions.incapacidades_solicitar'));
+    const PUEDE_FINALIZAR_INC = @json(auth()->user()->can('actions.incapacidades_aprobar')); // solo RH / Admin
     const DOCS_INICIO_INC = @json($docsInicioPorTipo);
     const ACCEPT_DOCS_INC = '.pdf,.jpg,.jpeg,.png,.doc,.docx';
     let casoIncActual = null; // última respuesta de /incapacidades/{id}/caso
@@ -1695,7 +1699,7 @@
         document.getElementById('caso-timeline').classList.add('hidden');
         document.getElementById('caso-bloqueo').classList.add('hidden');
         document.getElementById('caso-btn-extender')?.classList.add('hidden');
-        document.getElementById('caso-btn-finalizar')?.classList.add('hidden');
+        document.getElementById('caso-btn-finalizar')?.classList.add('hidden'); // ?. = no existe si no es RH
         loader.textContent = 'Cargando caso...';
         loader.classList.remove('hidden');
         modal.classList.remove('hidden');
@@ -1782,11 +1786,17 @@
 
         // Botones Extender / Finalizar, o el motivo por el que no se puede
         const bloqueo = document.getElementById('caso-bloqueo');
-        if (PUEDE_GESTIONAR_FASES_INC) {
-            document.getElementById('caso-btn-extender').classList.toggle('hidden', !c.puede_extender);
-            document.getElementById('caso-btn-finalizar').classList.toggle('hidden', !c.puede_finalizar);
-            bloqueo.textContent = c.motivo_bloqueo || '';
-            bloqueo.classList.toggle('hidden', !c.motivo_bloqueo || c.finalizado);
+        // ?. porque cada botón solo existe si el usuario tiene su permiso (Finalizar = solo RH)
+        document.getElementById('caso-btn-extender')?.classList.toggle('hidden', !c.puede_extender);
+        document.getElementById('caso-btn-finalizar')?.classList.toggle('hidden', !c.puede_finalizar);
+        if (PUEDE_GESTIONAR_FASES_INC || PUEDE_FINALIZAR_INC) {
+            let aviso = c.finalizado ? '' : (c.motivo_bloqueo || '');
+            // Jefe directo: puede extender pero el alta la registra RH
+            if (!aviso && !c.finalizado && !PUEDE_FINALIZAR_INC) {
+                aviso = 'El alta (finalizar el caso) la registra RH. Tú puedes extender y subir documentos.';
+            }
+            bloqueo.textContent = aviso;
+            bloqueo.classList.toggle('hidden', !aviso);
         }
     }
 

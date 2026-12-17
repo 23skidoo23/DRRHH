@@ -192,16 +192,17 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:actions.incapacidades_solicitar')->group(function () {
         Route::post('/incapacidades', [IncapacidadController::class, 'store'])->name('incapacidades.store');
-        // Fases (12-17): RH y jefe directo (su gente) extienden, finalizan y suben documentos (ST-7, ST-2, certificados)
+        // Fases (12-17): RH y jefe directo (su gente) extienden y suben documentos (ST-7, ST-2, certificados)
         Route::post('/incapacidades/{id}/extender', [IncapacidadController::class, 'extender'])
             ->whereNumber('id')->name('incapacidades.extender');
-        Route::post('/incapacidades/{id}/finalizar', [IncapacidadController::class, 'finalizar'])
-            ->whereNumber('id')->name('incapacidades.finalizar');
         Route::post('/incapacidades/{id}/documentos', [IncapacidadController::class, 'subirDocumento'])
             ->whereNumber('id')->name('incapacidades.documentos');
     });
 
     Route::middleware('can:actions.incapacidades_aprobar')->group(function () {
+        // Fases (12-17): FINALIZAR (alta) solo RH / Admin — decisión del usuario, porque recorta días que afectan nómina
+        Route::post('/incapacidades/{id}/finalizar', [IncapacidadController::class, 'finalizar'])
+            ->whereNumber('id')->name('incapacidades.finalizar');
         Route::post('/incapacidades/{id}/aprobar', [IncapacidadController::class, 'aprobar'])->name('incapacidades.aprobar');
     });
 

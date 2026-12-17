@@ -647,6 +647,7 @@ class IncapacidadController extends Controller
      *   mismo flujo PENDIENTE → VoBo jefe → RH (decisión del usuario).
      * - FIN no crea fila: llena Fecha_Alta en el INICIO y recorta los días si el alta llega antes.
      * - Documentos: RH (todos) y jefe directo (solo su gente) pueden subirlos en cada fase.
+     * - Finalizar: SOLO RH / Admin (ruta con can:actions.incapacidades_aprobar), porque recorta días de nómina.
      * ===================================================================== */
 
     /**
@@ -718,7 +719,8 @@ class IncapacidadController extends Controller
                 'finalizado'      => $estado['finalizado'],
                 'total_dias'      => (int) $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO)->sum('Total_Dias'),
                 'puede_extender'  => $estado['puede_extender'],
-                'puede_finalizar' => $estado['puede_finalizar'],
+                // Finalizar solo RH / Admin (decisión del usuario 12-17); la ruta también lo exige
+                'puede_finalizar' => $estado['puede_finalizar'] && (bool) auth()->user()?->can('actions.incapacidades_aprobar'),
                 'motivo_bloqueo'  => $estado['motivo_bloqueo'],
                 // Primer día de la siguiente extensión (día después de la última fase aprobada)
                 'siguiente_inicio'=> $estado['siguiente_inicio']?->toDateString(),
