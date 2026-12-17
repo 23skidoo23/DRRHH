@@ -2,10 +2,11 @@
     Stepper de FASES del caso (12-17): Inicio → Extensión → Alta, SIEMPRE los 3 pasos (diseño "A" elegido por el usuario).
     Va debajo del stepper de aprobación de la bandeja. Cuadros = fases del caso; círculos (arriba) = aprobación de la fila.
     Recibe: $inc (fila de incapacidades) y $resumen (de IncapacidadController::index → $casosResumen):
-      ['inicio' => estatus del INICIO, 'ext_total' => extensiones no rechazadas, 'ext_pend' => pendientes, 'alta' => 'd/m/Y' o null]
+      ['inicio' => estatus del INICIO, 'ext_total' => extensiones no rechazadas, 'ext_pend' => pendientes,
+       'alta' => 'd/m/Y' o null, 'estado_alta' => CON_ALTA / SIN_REGISTRAR / ABIERTO / RECHAZADO]
 --}}
 @php
-    $resumen = $resumen ?? ['inicio' => $inc->Estatus, 'ext_total' => 0, 'ext_pend' => 0, 'alta' => null];
+    $resumen = $resumen ?? ['inicio' => $inc->Estatus, 'ext_total' => 0, 'ext_pend' => 0, 'alta' => null, 'estado_alta' => 'ABIERTO'];
     $casoId = (int) ($inc->Incapacidad_Origen_ID ?: $inc->ID);
     $esExtension = ($inc->Fase ?: \App\Models\Incapacidad::FASE_INICIO) === \App\Models\Incapacidad::FASE_EXTENSION;
     $inicioRechazado = $resumen['inicio'] === \App\Models\Incapacidad::ESTATUS_RECHAZADO;
@@ -13,15 +14,9 @@
     $extTotal = (int) $resumen['ext_total'];
     $extPend = (int) $resumen['ext_pend'];
 
-    // "Sin registrar" (decisión del usuario 12-17): el caso NO tiene alta, no hay nada pendiente y su último
-    // periodo aprobado ya terminó (históricas de antes de esta función u olvidos de capturar el alta).
-    // Así no se ve como un caso abierto para siempre. $hoyMx viene del controlador (Y-m-d).
-    $ultimoFin = $resumen['ultimo_fin'] ?? null;
-    $terminoSinAlta = !$alta
-        && $resumen['inicio'] === \App\Models\Incapacidad::ESTATUS_APROBADO
-        && $extPend === 0
-        && $ultimoFin !== null
-        && substr((string) $ultimoFin, 0, 10) < ($hoyMx ?? now('America/Mexico_City')->toDateString());
+    // "Sin registrar" (decisión del usuario 12-17): el periodo aprobado ya terminó y nadie capturó el alta.
+    // La regla vive en IncapacidadController::index ('estado_alta'), la misma que usa el filtro de la bandeja.
+    $terminoSinAlta = ($resumen['estado_alta'] ?? '') === 'SIN_REGISTRAR';
 
     // Inicio
     if ($inicioRechazado) {

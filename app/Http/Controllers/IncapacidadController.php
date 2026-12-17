@@ -134,18 +134,35 @@ class IncapacidadController extends Controller
             ->orWhereIn('Incapacidad_Origen_ID', $casoIds)
             ->get(['ID', 'Incapacidad_Origen_ID', 'Estatus', 'Fecha_Fin', 'Fecha_Alta'])
             ->groupBy(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID))
-            ->map(function ($filas) {
+            ->map(function ($filas) use ($hoyMx) {
                 $inicio = $filas->first(fn ($f) => !$f->Incapacidad_Origen_ID);
                 // Las extensiones rechazadas no cuentan (nunca existieron para el caso)
                 $exts = $filas->filter(fn ($f) => $f->Incapacidad_Origen_ID && $f->Estatus !== Incapacidad::ESTATUS_RECHAZADO);
+                $estatusInicio = $inicio?->Estatus ?: Incapacidad::ESTATUS_APROBADO;
+                $extPend = $exts->where('Estatus', Incapacidad::ESTATUS_PENDIENTE)->count();
+                $alta = $inicio?->Fecha_Alta?->format('d/m/Y');
+                $ultimoFin = $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO)->max('Fecha_Fin');
+
+                // Estado del alta (UNA sola regla para el stepper de fases y para el filtro de la bandeja):
+                // CON_ALTA = finalizado; SIN_REGISTRAR = sin alta, nada pendiente y el último periodo aprobado
+                // ya terminó (históricas u olvidos, decisión del usuario 12-17); ABIERTO = sigue en curso.
+                if ($estatusInicio === Incapacidad::ESTATUS_RECHAZADO) {
+                    $estadoAlta = 'RECHAZADO';
+                } elseif ($alta) {
+                    $estadoAlta = 'CON_ALTA';
+                } elseif ($estatusInicio === Incapacidad::ESTATUS_APROBADO && $extPend === 0
+                    && $ultimoFin !== null && substr((string) $ultimoFin, 0, 10) < $hoyMx) {
+                    $estadoAlta = 'SIN_REGISTRAR';
+                } else {
+                    $estadoAlta = 'ABIERTO';
+                }
 
                 return [
-                    'inicio'    => $inicio?->Estatus ?: Incapacidad::ESTATUS_APROBADO,
-                    'ext_total' => $exts->count(),
-                    'ext_pend'  => $exts->where('Estatus', Incapacidad::ESTATUS_PENDIENTE)->count(),
-                    'alta'      => $inicio?->Fecha_Alta?->format('d/m/Y'),
-                    // Último día aprobado del caso (Y-m-d): si ya pasó y no hay alta → "Sin registrar"
-                    'ultimo_fin' => $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO)->max('Fecha_Fin'),
+                    'inicio'      => $estatusInicio,
+                    'ext_total'   => $exts->count(),
+                    'ext_pend'    => $extPend,
+                    'alta'        => $alta,
+                    'estado_alta' => $estadoAlta,
                 ];
             });
 

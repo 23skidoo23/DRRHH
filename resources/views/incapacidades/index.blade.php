@@ -271,6 +271,15 @@
                     <button type="button" class="inc-filter-pill {{ $kpis['pendientes'] === 0 ? 'active' : '' }}" data-status="ALL" onclick="setIncStatusFilter('ALL')">
                         Todas
                     </button>
+                    {{-- Fases (12-17): segunda fila compacta, pegada a la de estatus; se combina con estatus y buscador --}}
+                    <div class="inc-fase-filtros">
+                        <span class="inc-fase-filtros-lbl">Fase:</span>
+                        <button type="button" class="inc-fase-pill active" data-fase-filtro="ALL" onclick="setIncFaseFilter('ALL')">Todas</button>
+                        <button type="button" class="inc-fase-pill" data-fase-filtro="INICIO" onclick="setIncFaseFilter('INICIO')">Inicio</button>
+                        <button type="button" class="inc-fase-pill" data-fase-filtro="EXTENSION" onclick="setIncFaseFilter('EXTENSION')">Extensión</button>
+                        <button type="button" class="inc-fase-pill" data-fase-filtro="CON_ALTA" onclick="setIncFaseFilter('CON_ALTA')">Con alta</button>
+                        <button type="button" class="inc-fase-pill" data-fase-filtro="SIN_REGISTRAR" onclick="setIncFaseFilter('SIN_REGISTRAR')" title="El periodo aprobado ya terminó y no se registró el alta">Alta sin registrar</button>
+                    </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
                     <div class="search-input-box">
@@ -324,6 +333,9 @@
                                 $puedeAprobarRh = auth()->user()->can('actions.incapacidades_aprobar');
                                 $puedeNomina = $puedeAprobarRh || in_array(auth()->user()->Rol, ['Admin', 'RH', 'Nominas'], true);
                                 $subidoNomina = (bool) ($inc->Subido_Nomina ?? false);
+                                // Fases (12-17): resumen del caso (stepper de fases y filtro "Fase:")
+                                $resumenCaso = $casosResumen->get((int) ($inc->Incapacidad_Origen_ID ?: $inc->ID));
+                                $faseFila = $inc->Fase ?: \App\Models\Incapacidad::FASE_INICIO;
 
                                 // Stepper 3 nodos
                                 $rechazadoEnJefe = ($est === 'RECHAZADO' && $jefeDirectoId !== null && $inc->VoBo_Jefe_Fecha === null);
@@ -378,6 +390,8 @@
                             <tr class="inc-row"
                                 data-status="{{ $est }}"
                                 data-nomina="{{ $subidoNomina ? '1' : '0' }}"
+                                data-fase="{{ $faseFila }}"
+                                data-alta="{{ $resumenCaso['estado_alta'] ?? 'ABIERTO' }}"
                                 data-sort-empleado="{{ $inc->personal->Nombre_Completo ?? 'Empleado #' . $inc->N_Empleado }}"
                                 data-sort-ubicacion="{{ $inc->personal->laboral->Fisica ?? '—' }}"
                                 data-sort-tipo="{{ $tipoLabel }}"
@@ -466,10 +480,7 @@
                                         </div>
                                     </div>
                                     {{-- Fases (12-17): segundo stepper con las 3 fases del caso (Inicio → Extensión → Alta) --}}
-                                    @include('incapacidades._fases-caso', [
-                                        'inc' => $inc,
-                                        'resumen' => $casosResumen->get((int) ($inc->Incapacidad_Origen_ID ?: $inc->ID)),
-                                    ])
+                                    @include('incapacidades._fases-caso', ['inc' => $inc, 'resumen' => $resumenCaso])
                                     @if($est === 'RECHAZADO' && $inc->Motivo_Rechazo)
                                         <div style="font-size: 0.72rem; color: var(--baja); margin-top: 0.35rem; font-style: italic; text-align: center;">
                                             "{{ $inc->Motivo_Rechazo }}"
@@ -877,6 +888,16 @@
     }
     .inc-filter-pill:hover { border-color: var(--primary); color: var(--primary); }
     .inc-filter-pill.active { background-color: var(--primary); border-color: var(--primary); color: #ffffff; }
+
+    /* Filtro de fase (12-17): fila compacta pegada a la de estatus; morado para distinguirla del estatus (azul) */
+    .inc-fase-filtros { flex-basis: 100%; display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; margin-top: -0.1rem; }
+    .inc-fase-filtros-lbl { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-right: 0.15rem; }
+    .inc-fase-pill {
+        background-color: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-muted);
+        border-radius: 9999px; padding: 0.18rem 0.6rem; font-size: 0.72rem; font-weight: 600; cursor: pointer;
+    }
+    .inc-fase-pill:hover { border-color: #7c3aed; color: #7c3aed; }
+    .inc-fase-pill.active { background-color: #7c3aed; border-color: #7c3aed; color: #ffffff; }
 
     .search-input-box { position: relative; width: 100%; max-width: 300px; }
     .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
@@ -1292,6 +1313,16 @@
         applyIncFilter();
     }
 
+    // Fases (12-17): filtro de fase, se combina con el de estatus y el buscador
+    let currentIncFase = 'ALL';
+    function setIncFaseFilter(fase) {
+        currentIncFase = fase;
+        document.querySelectorAll('.inc-fase-pill').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-fase-filtro') === fase);
+        });
+        applyIncFilter();
+    }
+
     function applyIncFilter() {
         const search = (document.getElementById('incSearch')?.value || '').toLowerCase().trim();
         const rows = document.querySelectorAll('#incapacidadesTable tbody tr.inc-row');
@@ -1305,8 +1336,15 @@
             else if (currentIncStatus === 'PEND_NOMINA') statusOk = (st === 'APROBADO' && nom === '0');
             else statusOk = (st === currentIncStatus);
 
+            // Inicio / Extensión miran la fase de la fila; Con alta / Sin registrar miran el estado del caso
+            const fase = row.getAttribute('data-fase') || 'INICIO';
+            const alta = row.getAttribute('data-alta') || '';
+            let faseOk = true;
+            if (currentIncFase === 'INICIO' || currentIncFase === 'EXTENSION') faseOk = (fase === currentIncFase);
+            else if (currentIncFase !== 'ALL') faseOk = (alta === currentIncFase);
+
             const textOk = search === '' || (row.textContent || '').toLowerCase().includes(search);
-            const show = statusOk && textOk;
+            const show = statusOk && faseOk && textOk;
             row.style.display = show ? '' : 'none';
             if (show) visible++;
         });
