@@ -117,8 +117,7 @@ class IncapacidadController extends Controller
         $puestosList = $empleadosActivos->pluck('puesto')
             ->filter(fn ($s) => $s && $s !== '—')->unique()->sort()->values();
 
-        // 'origen' (12-17): para mostrar en las extensiones si su caso ya tiene alta
-        $solicitudesQuery = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario', 'origen']);
+        $solicitudesQuery = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario']);
         if ($empleadosPermitidos !== null) {
             $solicitudesQuery->whereIn('N_Empleado', $empleadosPermitidos);
         }
@@ -127,6 +126,28 @@ class IncapacidadController extends Controller
             ->orderByDesc('ID')
             ->limit(500)
             ->get();
+
+        // Fases (12-17): resumen de cada caso para el stepper de fases de la bandeja (Inicio → Extensión → Alta).
+        // UNA sola consulta para todas las filas (no una por fila) para no hacer lenta la página.
+        $casoIds = $solicitudes->map(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID))->unique()->values();
+        $casosResumen = $casoIds->isEmpty() ? collect() : Incapacidad::whereIn('ID', $casoIds)
+            ->orWhereIn('Incapacidad_Origen_ID', $casoIds)
+            ->get(['ID', 'Incapacidad_Origen_ID', 'Estatus', 'Fecha_Fin', 'Fecha_Alta'])
+            ->groupBy(fn ($i) => (int) ($i->Incapacidad_Origen_ID ?: $i->ID))
+            ->map(function ($filas) {
+                $inicio = $filas->first(fn ($f) => !$f->Incapacidad_Origen_ID);
+                // Las extensiones rechazadas no cuentan (nunca existieron para el caso)
+                $exts = $filas->filter(fn ($f) => $f->Incapacidad_Origen_ID && $f->Estatus !== Incapacidad::ESTATUS_RECHAZADO);
+
+                return [
+                    'inicio'    => $inicio?->Estatus ?: Incapacidad::ESTATUS_APROBADO,
+                    'ext_total' => $exts->count(),
+                    'ext_pend'  => $exts->where('Estatus', Incapacidad::ESTATUS_PENDIENTE)->count(),
+                    'alta'      => $inicio?->Fecha_Alta?->format('d/m/Y'),
+                    // Último día aprobado del caso (Y-m-d): si ya pasó y no hay alta → "Sin registrar"
+                    'ultimo_fin' => $filas->where('Estatus', Incapacidad::ESTATUS_APROBADO)->max('Fecha_Fin'),
+                ];
+            });
 
         $baseKpi = fn () => Incapacidad::when(
             $empleadosPermitidos !== null,
@@ -155,6 +176,7 @@ class IncapacidadController extends Controller
             'subdepartamentosList',
             'puestosList',
             'solicitudes',
+            'casosResumen',
             'kpis',
             'hoyMx',
             'anioActual',

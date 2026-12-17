@@ -420,17 +420,6 @@
                                             📎 Ver documento
                                         </a>
                                     @endif
-                                    @php
-                                        // Fases (12-17): Inicio / Extensión y, si el caso ya terminó, su fecha de alta
-                                        $faseInc = $inc->Fase ?: \App\Models\Incapacidad::FASE_INICIO;
-                                        $altaCaso = $faseInc === \App\Models\Incapacidad::FASE_EXTENSION ? $inc->origen?->Fecha_Alta : $inc->Fecha_Alta;
-                                    @endphp
-                                    <div class="inc-fase-line">
-                                        <span class="inc-fase-badge fase-{{ strtolower($faseInc) }}">{{ $faseInc === \App\Models\Incapacidad::FASE_EXTENSION ? 'Extensión' : 'Inicio' }}</span>
-                                        @if($altaCaso)
-                                            <span class="inc-fase-badge fase-fin">Alta {{ $altaCaso->format('d/m/Y') }}</span>
-                                        @endif
-                                    </div>
                                 </td>
                                 <td style="white-space: nowrap;">
                                     <div class="font-semibold">
@@ -476,6 +465,11 @@
                                             <span class="vac-step-sub">{{ $s3Date ?: $s3Sub }}</span>
                                         </div>
                                     </div>
+                                    {{-- Fases (12-17): segundo stepper con las 3 fases del caso (Inicio → Extensión → Alta) --}}
+                                    @include('incapacidades._fases-caso', [
+                                        'inc' => $inc,
+                                        'resumen' => $casosResumen->get((int) ($inc->Incapacidad_Origen_ID ?: $inc->ID)),
+                                    ])
                                     @if($est === 'RECHAZADO' && $inc->Motivo_Rechazo)
                                         <div style="font-size: 0.72rem; color: var(--baja); margin-top: 0.35rem; font-style: italic; text-align: center;">
                                             "{{ $inc->Motivo_Rechazo }}"
@@ -1071,14 +1065,33 @@
     .hidden { display: none !important; }
 
     /* ===== FASES DEL CASO (12-17): Inicio / Extensión / Alta ===== */
-    .inc-fase-line { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
-    .inc-fase-badge {
-        display: inline-block; font-size: 0.66rem; font-weight: 700; padding: 0.1rem 0.45rem;
-        border-radius: 999px; text-transform: uppercase; letter-spacing: 0.02em;
+    /* Stepper de fases del caso (partial _fases-caso): cuadros = fases; círculos (arriba) = aprobación */
+    .inc-fases-box { width: 100%; margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px dashed var(--border-color); }
+    .inc-fases-tit {
+        font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+        color: var(--text-muted); text-align: center; margin-bottom: 0.25rem;
     }
-    .inc-fase-badge.fase-inicio    { background: rgba(124, 58, 237, 0.12); color: #6d28d9; }
-    .inc-fase-badge.fase-extension { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
-    .inc-fase-badge.fase-fin       { background: rgba(22, 163, 74, 0.12); color: var(--activo); }
+    .inc-fases { display: flex; align-items: flex-start; justify-content: center; }
+    .inc-fs { display: flex; flex-direction: column; align-items: center; width: 70px; text-align: center; }
+    .inc-fs-dot {
+        width: 14px; height: 14px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+        font-size: 9px; line-height: 1; color: #ffffff; background: var(--border-color);
+    }
+    .inc-fs-t { font-size: 0.64rem; font-weight: 700; margin-top: 0.2rem; }
+    .inc-fs-s { font-size: 0.6rem; color: var(--text-muted); white-space: nowrap; }
+    .inc-fs.fs-hecho .inc-fs-dot { background: #7c3aed; }            /* Inicio aprobado: morado */
+    .inc-fs.fs-hecho.fs-ext .inc-fs-dot { background: #2563eb; }     /* Extensión aprobada: azul */
+    .inc-fs.fs-hecho.fs-alta .inc-fs-dot { background: var(--activo); } /* Alta: verde */
+    .inc-fs.fs-espera .inc-fs-dot { background: #d97706; }           /* Pendiente: ámbar */
+    .inc-fs.fs-rechazo .inc-fs-dot { background: var(--baja); }      /* Inicio rechazado: rojo */
+    .inc-fs.fs-nada .inc-fs-dot { background: transparent; border: 1.5px dashed var(--text-muted); } /* Todavía no pasa */
+    .inc-fs.fs-salto .inc-fs-dot { opacity: 0.6; }                    /* No tuvo / no aplica: gris */
+    .inc-fs.fs-nada .inc-fs-t, .inc-fs.fs-salto .inc-fs-t { color: var(--text-muted); }
+    .inc-fs.fs-esta .inc-fs-dot { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px #a78bfa; } /* Fase de ESTA fila */
+    .inc-fs.fs-esta .inc-fs-t { color: #7c3aed; }
+    .inc-fl { width: 26px; height: 2px; margin-top: 6px; flex-shrink: 0; }
+    .inc-fl.fl-llena { background: var(--text-muted); opacity: 0.55; }
+    .inc-fl.fl-punteada { background: repeating-linear-gradient(90deg, var(--text-muted) 0 4px, transparent 4px 8px); opacity: 0.55; }
 
     .inc-caso-btn {
         display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.35rem;
@@ -1173,6 +1186,8 @@
 
         /* Fases (12-17): en celular el botón Caso ocupa todo el ancho y el pie del modal se apila */
         .inc-caso-btn { width: 100%; justify-content: center; }
+        .inc-fs { width: 66px; }
+        .inc-fl { width: 18px; }
         #incCasoModal .modal-footer > div { width: 100%; }
         #incCasoModal .modal-footer button { flex: 1 1 auto; }
     }
