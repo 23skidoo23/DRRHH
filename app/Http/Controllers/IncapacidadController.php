@@ -117,7 +117,8 @@ class IncapacidadController extends Controller
         $puestosList = $empleadosActivos->pluck('puesto')
             ->filter(fn ($s) => $s && $s !== '—')->unique()->sort()->values();
 
-        $solicitudesQuery = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario']);
+        // 'origen' (12-17): para mostrar en las extensiones si su caso ya tiene alta
+        $solicitudesQuery = Incapacidad::with(['personal.laboral.puesto', 'personal.laboral.jefeDirecto', 'solicitanteUsuario', 'origen']);
         if ($empleadosPermitidos !== null) {
             $solicitudesQuery->whereIn('N_Empleado', $empleadosPermitidos);
         }
@@ -694,6 +695,7 @@ class IncapacidadController extends Controller
                 'estatus'      => $inc->Estatus,
                 'fecha_inicio' => Carbon::parse($inc->Fecha_Inicio)->format('d/m/Y'),
                 'fecha_fin'    => Carbon::parse($inc->Fecha_Fin)->format('d/m/Y'),
+                'fecha_inicio_iso' => Carbon::parse($inc->Fecha_Inicio)->toDateString(), // para el min del calendario de alta
                 'total_dias'   => (int) $inc->Total_Dias,
                 'motivo_rechazo' => $inc->Motivo_Rechazo ?: '',
                 'documentos'   => $docs,

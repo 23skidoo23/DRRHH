@@ -420,6 +420,17 @@
                                             📎 Ver documento
                                         </a>
                                     @endif
+                                    @php
+                                        // Fases (12-17): Inicio / Extensión y, si el caso ya terminó, su fecha de alta
+                                        $faseInc = $inc->Fase ?: \App\Models\Incapacidad::FASE_INICIO;
+                                        $altaCaso = $faseInc === \App\Models\Incapacidad::FASE_EXTENSION ? $inc->origen?->Fecha_Alta : $inc->Fecha_Alta;
+                                    @endphp
+                                    <div class="inc-fase-line">
+                                        <span class="inc-fase-badge fase-{{ strtolower($faseInc) }}">{{ $faseInc === \App\Models\Incapacidad::FASE_EXTENSION ? 'Extensión' : 'Inicio' }}</span>
+                                        @if($altaCaso)
+                                            <span class="inc-fase-badge fase-fin">Alta {{ $altaCaso->format('d/m/Y') }}</span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td style="white-space: nowrap;">
                                     <div class="font-semibold">
@@ -528,9 +539,11 @@
                                                 {{ $subidoNomina ? '✓ En Nómina' : '⏳ Pend. Nómina' }}
                                             </span>
                                         @endif
-                                    @else
-                                        <span style="color: var(--text-muted);">—</span>
                                     @endif
+                                    {{-- Fases (12-17): ver el caso completo (inicio, extensiones, alta y documentos) --}}
+                                    <button type="button" class="inc-caso-btn" onclick="openIncCasoModal({{ $inc->ID }})" title="Fases y documentos del caso">
+                                        📂 Caso
+                                    </button>
                                 </td>
                             </tr>
                         @empty
@@ -576,7 +589,7 @@
 
             <div class="form-group-modal">
                 <label for="ni-tipo">Tipo de Incapacidad:</label>
-                <select id="ni-tipo" class="form-control-modal">
+                <select id="ni-tipo" class="form-control-modal" onchange="actualizarTipoDocInicialInc()">
                     @foreach($tiposIncapacidad as $clave => $info)
                         <option value="{{ $clave }}">{{ $info['label'] }} ({{ $info['code'] }})</option>
                     @endforeach
@@ -605,6 +618,12 @@
             <div class="form-group-modal">
                 <label for="ni-archivo">Documento de Incapacidad (opcional — PDF, JPG, PNG, DOC):</label>
                 <input type="file" id="ni-archivo" class="form-control-modal" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
+            </div>
+
+            {{-- Fases (12-17): qué documento es (riesgo de trabajo = ST-7; demás = certificado inicial) --}}
+            <div class="form-group-modal">
+                <label for="ni-tipo-doc">Tipo de documento (si adjuntas uno):</label>
+                <select id="ni-tipo-doc" class="form-control-modal"></select>
             </div>
         </div>
         <div class="modal-footer">
@@ -694,6 +713,56 @@
         <div class="modal-footer">
             <button type="button" class="btn-secondary" onclick="closeRejectIncModal()">Cancelar</button>
             <button type="button" class="btn-danger" onclick="submitRejectInc(this)">Confirmar Rechazo</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: CASO DE INCAPACIDAD (12-17) — fases INICIO → EXTENSIÓN → ALTA con sus documentos (ST-7 / ST-2 IMSS) -->
+<div id="incCasoModal" class="modal-overlay hidden" onclick="if (event.target === this) closeIncCasoModal()">
+    <div class="modal-content card animate-fade-in" style="max-width: 720px; max-height: 88vh; display: flex; flex-direction: column;">
+        <div class="modal-header">
+            <div>
+                <h4 id="caso-titulo">Caso de incapacidad</h4>
+                <div id="caso-meta" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">—</div>
+            </div>
+            <button type="button" class="btn-close-modal" onclick="closeIncCasoModal()">&times;</button>
+        </div>
+        <div class="modal-body" style="overflow-y: auto;">
+            <div class="inc-notice-box" id="caso-nota-imss"></div>
+
+            <div class="inc-emp-summary">
+                <div>
+                    <span class="inc-mini-label">Días aprobados</span>
+                    <strong id="caso-dias" style="color: #7c3aed;">0</strong>
+                </div>
+                <div>
+                    <span class="inc-mini-label">Fases</span>
+                    <strong id="caso-nfases">0</strong>
+                </div>
+                <div>
+                    <span class="inc-mini-label">Estado</span>
+                    <strong id="caso-estado" style="font-size: 0.82rem;">—</strong>
+                </div>
+            </div>
+
+            <div id="caso-loader" style="text-align: center; padding: 2rem; color: var(--text-muted); font-size: 0.88rem;">
+                Cargando caso...
+            </div>
+            <div id="caso-timeline" class="caso-timeline hidden"></div>
+            <div id="caso-bloqueo" class="caso-bloqueo hidden"></div>
+        </div>
+        <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                @can('actions.incapacidades_solicitar')
+                    <button type="button" id="caso-btn-extender" class="btn-primary-action hidden" onclick="extenderIncCaso()" style="padding: 0.48rem 0.95rem; font-size: 0.82rem;">
+                        + Extender
+                    </button>
+                    <button type="button" id="caso-btn-finalizar" class="btn-finalizar-inc hidden" onclick="finalizarIncCaso()">
+                        ✓ Finalizar (alta)
+                    </button>
+                @endcan
+            </div>
+            <button type="button" class="btn-secondary" onclick="closeIncCasoModal()">Cerrar</button>
         </div>
     </div>
 </div>
@@ -998,6 +1067,58 @@
     }
     .hidden { display: none !important; }
 
+    /* ===== FASES DEL CASO (12-17): Inicio / Extensión / Alta ===== */
+    .inc-fase-line { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+    .inc-fase-badge {
+        display: inline-block; font-size: 0.66rem; font-weight: 700; padding: 0.1rem 0.45rem;
+        border-radius: 999px; text-transform: uppercase; letter-spacing: 0.02em;
+    }
+    .inc-fase-badge.fase-inicio    { background: rgba(124, 58, 237, 0.12); color: #6d28d9; }
+    .inc-fase-badge.fase-extension { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+    .inc-fase-badge.fase-fin       { background: rgba(22, 163, 74, 0.12); color: var(--activo); }
+
+    .inc-caso-btn {
+        display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.35rem;
+        background: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-main);
+        padding: 0.25rem 0.6rem; border-radius: 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    }
+    .inc-caso-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+    .caso-timeline { display: flex; flex-direction: column; gap: 0.65rem; }
+    .caso-fase-card {
+        border: 1px solid var(--border-color); border-left: 4px solid #7c3aed; border-radius: 10px;
+        padding: 0.7rem 0.85rem; background: var(--bg-page);
+    }
+    .caso-fase-card.is-extension { border-left-color: #2563eb; }
+    .caso-fase-card.is-fin { border-left-color: var(--activo); }
+    .caso-fase-card.is-rechazado { opacity: 0.65; border-left-color: var(--baja); }
+    .caso-fase-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem; }
+    .caso-fase-title { font-weight: 700; font-size: 0.88rem; }
+    .caso-fase-periodo { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.15rem; }
+    .caso-docs { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.5rem; }
+    .caso-doc { font-size: 0.76rem; display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: baseline; }
+    .caso-doc a { color: var(--primary); font-weight: 600; text-decoration: none; }
+    .caso-doc-meta { color: var(--text-muted); font-size: 0.7rem; }
+    .caso-sin-docs { font-size: 0.74rem; color: var(--text-muted); font-style: italic; margin-top: 0.4rem; }
+    .caso-subir-btn {
+        margin-top: 0.45rem; background: none; border: 1px dashed var(--border-color); color: var(--primary);
+        padding: 0.22rem 0.6rem; border-radius: 8px; font-size: 0.72rem; font-weight: 600; cursor: pointer;
+    }
+    .caso-subir-btn:hover { border-color: var(--primary); }
+    .caso-bloqueo {
+        font-size: 0.78rem; color: #b45309; background: rgba(245, 158, 11, 0.1);
+        border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 8px; padding: 0.5rem 0.7rem;
+    }
+    .btn-finalizar-inc {
+        background-color: var(--activo); color: #ffffff; border: none; padding: 0.48rem 0.95rem;
+        border-radius: 8px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    /* Formularios dentro de SweetAlert (extender / finalizar / subir documento) */
+    .swal-inc-form { display: flex; flex-direction: column; gap: 0.45rem; text-align: left; font-size: 0.85rem; }
+    .swal-inc-form label { font-size: 0.78rem; font-weight: 600; color: #64748b; margin-top: 0.3rem; }
+    .swal-inc-hint { font-size: 0.76rem; color: #64748b; }
+    .swal-inc-warn { font-size: 0.78rem; color: #b45309; }
+
     /* ===== RESPONSIVE MÓVIL (TARJETAS) ===== */
     @media (max-width: 768px) {
         .inc-header-card { padding: 1rem; flex-direction: column; align-items: stretch; }
@@ -1046,6 +1167,11 @@
         #incapacidadesTable tr.inc-row td:last-child { padding-top: 0.35rem; justify-content: flex-end; }
         .vac-step { width: 66px; }
         .vac-step-sub { max-width: 66px; }
+
+        /* Fases (12-17): en celular el botón Caso ocupa todo el ancho y el pie del modal se apila */
+        .inc-caso-btn { width: 100%; justify-content: center; }
+        #incCasoModal .modal-footer > div { width: 100%; }
+        #incCasoModal .modal-footer button { flex: 1 1 auto; }
     }
 </style>
 @endpush
@@ -1253,6 +1379,9 @@
         fd.append('total_dias', dias);
         if (fileInp && fileInp.files && fileInp.files[0]) {
             fd.append('archivo', fileInp.files[0]);
+            // Fases (12-17): tipo del documento inicial (ST-7 / certificado inicial / otro)
+            const tipoDoc = document.getElementById('ni-tipo-doc')?.value;
+            if (tipoDoc) fd.append('tipo_documento', tipoDoc);
         }
 
         btnEl.disabled = true;
@@ -1504,6 +1633,320 @@
         const id = currentIncHistEmpId;
         closeIncEmpHistorialModal();
         if (id) openNewIncapModal(id);
+    }
+
+    // =====================================================================
+    // FASES DEL CASO (12-17): INICIO → EXTENSIÓN (0..n) → ALTA
+    // Basado en IMSS: ST-7 (inicio riesgo de trabajo), certificado subsecuente (extensión), ST-2 (alta).
+    // RH (todos) y jefe directo (su gente) extienden, finalizan y suben documentos.
+    // =====================================================================
+    @php
+        // Documentos permitidos al INICIO por tipo de incapacidad (para el select de la solicitud nueva).
+        // Se arma aquí porque @json() de Blade separa por comas y no acepta expresiones largas.
+        $docsInicioPorTipo = [];
+        foreach (array_keys($tiposIncapacidad) as $claveTipo) {
+            $docsInicioPorTipo[$claveTipo] = \App\Models\Incapacidad::documentosPermitidos($claveTipo, \App\Models\Incapacidad::FASE_INICIO);
+        }
+    @endphp
+    const PUEDE_GESTIONAR_FASES_INC = @json(auth()->user()->can('actions.incapacidades_solicitar'));
+    const DOCS_INICIO_INC = @json($docsInicioPorTipo);
+    const ACCEPT_DOCS_INC = '.pdf,.jpg,.jpeg,.png,.doc,.docx';
+    let casoIncActual = null; // última respuesta de /incapacidades/{id}/caso
+
+    // Fechas: se trabaja con texto ISO (aaaa-mm-dd) para no tener problemas de zona horaria
+    const fmtFechaInc = iso => iso ? iso.split('-').reverse().join('/') : '';
+    function isoLocalInc(d) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function sumarDiasInc(iso, n) {
+        const d = new Date(iso + 'T00:00:00');
+        d.setDate(d.getDate() + n);
+        return isoLocalInc(d);
+    }
+    // Días naturales contando ambos extremos (igual que el servidor)
+    function diasEntreInc(desde, hasta) {
+        return Math.round((new Date(hasta + 'T00:00:00') - new Date(desde + 'T00:00:00')) / 86400000) + 1;
+    }
+
+    function opcionesDocInc(permitidos) {
+        return Object.entries(permitidos || {})
+            .map(([clave, label]) => `<option value="${escapeHtmlInc(clave)}">${escapeHtmlInc(label)}</option>`)
+            .join('');
+    }
+
+    // Solicitud nueva: el select de documento cambia según el tipo (riesgo de trabajo = ST-7)
+    function actualizarTipoDocInicialInc() {
+        const tipo = document.getElementById('ni-tipo')?.value;
+        const sel = document.getElementById('ni-tipo-doc');
+        if (!sel) return;
+        sel.innerHTML = opcionesDocInc(DOCS_INICIO_INC[tipo]);
+    }
+    actualizarTipoDocInicialInc(); // el modal ya está en el HTML arriba de este script
+
+    // Candado de tipo de pago en el navegador (el servidor también lo revisa)
+    function casoBloqueadoPorTipoPagoInc() {
+        const emp = EMPLEADOS_INC_MAP[String(casoIncActual?.caso?.n_empleado)];
+        return emp ? detenerPorTipoPago(emp.tipo_pago) : false;
+    }
+
+    async function openIncCasoModal(id) {
+        const modal = document.getElementById('incCasoModal');
+        const loader = document.getElementById('caso-loader');
+        document.getElementById('caso-timeline').classList.add('hidden');
+        document.getElementById('caso-bloqueo').classList.add('hidden');
+        document.getElementById('caso-btn-extender')?.classList.add('hidden');
+        document.getElementById('caso-btn-finalizar')?.classList.add('hidden');
+        loader.textContent = 'Cargando caso...';
+        loader.classList.remove('hidden');
+        modal.classList.remove('hidden');
+
+        try {
+            const resp = await fetch(`/incapacidades/${id}/caso`, { headers: { 'Accept': 'application/json' } });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'No se pudo cargar el caso.');
+            casoIncActual = data;
+            renderIncCaso(data);
+            loader.classList.add('hidden');
+        } catch (err) {
+            loader.textContent = '⚠️ ' + (err.message || 'Error al cargar.');
+        }
+    }
+
+    function closeIncCasoModal() {
+        document.getElementById('incCasoModal')?.classList.add('hidden');
+    }
+
+    function estatusBadgeInc(est) {
+        if (est === 'APROBADO') return `<span class="status-badge badge-ontime">✓ Aprobado</span>`;
+        if (est === 'RECHAZADO') return `<span class="status-badge badge-falta">✕ Rechazado</span>`;
+        return `<span class="status-badge badge-pending-req">⏳ Pendiente</span>`;
+    }
+
+    function docsHtmlInc(docs) {
+        if (!docs || docs.length === 0) return `<div class="caso-sin-docs">Sin documentos.</div>`;
+        return `<div class="caso-docs">` + docs.map(d => `
+            <div class="caso-doc">
+                ${d.url ? `<a href="${escapeHtmlInc(d.url)}" target="_blank" rel="noopener">📎 ${escapeHtmlInc(d.tipo_label)}</a>` : `📎 ${escapeHtmlInc(d.tipo_label)}`}
+                <span class="caso-doc-meta">${escapeHtmlInc(d.nombre)}${d.fecha ? ' · ' + escapeHtmlInc(d.subido_por) + ' · ' + escapeHtmlInc(d.fecha) : ''}</span>
+            </div>`).join('') + `</div>`;
+    }
+
+    function renderIncCaso(data) {
+        const c = data.caso;
+        const fases = data.fases || [];
+
+        document.getElementById('caso-titulo').textContent = `#${c.n_empleado} — ${c.nombre}`;
+        document.getElementById('caso-meta').textContent = `Caso #${c.id} · ${c.tipo_label}${c.riesgo_trabajo ? ' · Riesgo de trabajo' : ''}`;
+        document.getElementById('caso-nota-imss').innerHTML = c.riesgo_trabajo
+            ? 'Riesgo de trabajo (IMSS): <strong>inicio con ST-7</strong> → extensiones con <strong>certificado subsecuente</strong> → <strong>alta con ST-2</strong>.'
+            : 'IMSS: <strong>inicio con certificado inicial</strong> → extensiones con <strong>certificado subsecuente</strong> → <strong>alta</strong> con su certificado o constancia.';
+        document.getElementById('caso-dias').textContent = c.total_dias;
+        document.getElementById('caso-nfases').textContent = fases.length;
+        document.getElementById('caso-estado').textContent = c.finalizado ? `Alta ${c.fecha_alta}` : 'En curso';
+
+        let nExt = 0;
+        let html = fases.map(f => {
+            const esExt = f.fase === 'EXTENSION';
+            const titulo = esExt ? `Extensión ${++nExt}` : 'Inicio';
+            const clases = ['caso-fase-card', esExt ? 'is-extension' : '', f.estatus === 'RECHAZADO' ? 'is-rechazado' : ''].join(' ');
+            const puedeSubir = PUEDE_GESTIONAR_FASES_INC && f.estatus !== 'RECHAZADO';
+            return `
+                <div class="${clases}">
+                    <div class="caso-fase-head">
+                        <span class="caso-fase-title">${titulo} <span class="caso-doc-meta">#${f.id}</span></span>
+                        ${estatusBadgeInc(f.estatus)}
+                    </div>
+                    <div class="caso-fase-periodo">${escapeHtmlInc(f.fecha_inicio)} → ${escapeHtmlInc(f.fecha_fin)} · ${f.total_dias} día(s)</div>
+                    ${f.motivo_rechazo ? `<div style="font-size:0.72rem;color:var(--baja);font-style:italic;margin-top:2px;">"${escapeHtmlInc(f.motivo_rechazo)}"</div>` : ''}
+                    ${docsHtmlInc(f.documentos)}
+                    ${puedeSubir ? `<button type="button" class="caso-subir-btn" onclick="subirDocIncCaso(${f.id}, '${f.fase}')">+ Subir documento</button>` : ''}
+                </div>`;
+        }).join('');
+
+        // Tarjeta de alta (fase FIN): solo existe cuando el caso ya se finalizó
+        if (c.finalizado) {
+            html += `
+                <div class="caso-fase-card is-fin">
+                    <div class="caso-fase-head">
+                        <span class="caso-fase-title">Alta</span>
+                        <span class="status-badge badge-ontime">Regresa el ${escapeHtmlInc(c.fecha_alta)}</span>
+                    </div>
+                    ${docsHtmlInc(c.documentos_fin)}
+                    ${PUEDE_GESTIONAR_FASES_INC ? `<button type="button" class="caso-subir-btn" onclick="subirDocIncCaso(${c.id}, 'FIN')">+ Subir documento de alta</button>` : ''}
+                </div>`;
+        }
+
+        const timeline = document.getElementById('caso-timeline');
+        timeline.innerHTML = html;
+        timeline.classList.remove('hidden');
+
+        // Botones Extender / Finalizar, o el motivo por el que no se puede
+        const bloqueo = document.getElementById('caso-bloqueo');
+        if (PUEDE_GESTIONAR_FASES_INC) {
+            document.getElementById('caso-btn-extender').classList.toggle('hidden', !c.puede_extender);
+            document.getElementById('caso-btn-finalizar').classList.toggle('hidden', !c.puede_finalizar);
+            bloqueo.textContent = c.motivo_bloqueo || '';
+            bloqueo.classList.toggle('hidden', !c.motivo_bloqueo || c.finalizado);
+        }
+    }
+
+    // Envía un FormData a extender / finalizar / documentos. recargar = true cuando cambia la bandeja
+    async function enviarFaseInc(url, fd, tituloOk, recargar) {
+        try {
+            const resp = await fetch(url, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: fd
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok || !payload.success) {
+                throw new Error(payload.error || (payload.errors ? Object.values(payload.errors).flat()[0] : null) || 'No se pudo guardar.');
+            }
+            await Swal.fire({ icon: 'success', title: tituloOk, text: payload.message, confirmButtonText: 'Aceptar', confirmButtonColor: '#2563eb' });
+            if (recargar) {
+                location.reload();
+            } else {
+                openIncCasoModal(casoIncActual.caso.id);
+            }
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: err.message || 'Error de conexión.', confirmButtonText: 'Entendido' });
+        }
+    }
+
+    async function extenderIncCaso() {
+        if (!casoIncActual || casoBloqueadoPorTipoPagoInc()) return;
+        const c = casoIncActual.caso;
+        const ini = c.siguiente_inicio; // la extensión siempre empieza el día siguiente a lo aprobado
+
+        const res = await Swal.fire({
+            title: 'Extender incapacidad',
+            html: `
+                <div class="swal-inc-form">
+                    <div>La extensión inicia el <strong>${fmtFechaInc(ini)}</strong> (día siguiente a lo aprobado).</div>
+                    <label for="sw-ext-fin">Nueva fecha de fin</label>
+                    <input type="date" id="sw-ext-fin" class="form-control-modal" min="${ini}" value="${ini}">
+                    <div id="sw-ext-dias" class="swal-inc-hint">1 día(s)</div>
+                    <label for="sw-ext-tipo">Tipo de documento</label>
+                    <select id="sw-ext-tipo" class="form-control-modal">${opcionesDocInc(c.documentos_permitidos.EXTENSION)}</select>
+                    <label for="sw-ext-archivo">Documento (opcional)</label>
+                    <input type="file" id="sw-ext-archivo" class="form-control-modal" accept="${ACCEPT_DOCS_INC}">
+                    <div class="swal-inc-hint">Pasa por el mismo flujo: VoBo del Jefe Directo y aprobación de RH.</div>
+                </div>`,
+            showCancelButton: true, confirmButtonText: 'Enviar extensión', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#2563eb', cancelButtonColor: '#64748b', focusConfirm: false,
+            didOpen: () => {
+                const inp = document.getElementById('sw-ext-fin');
+                inp.addEventListener('change', () => {
+                    const ok = inp.value && inp.value >= ini;
+                    document.getElementById('sw-ext-dias').textContent = ok ? `${diasEntreInc(ini, inp.value)} día(s)` : '—';
+                });
+            },
+            preConfirm: () => {
+                const fin = document.getElementById('sw-ext-fin').value;
+                if (!fin || fin < ini) {
+                    Swal.showValidationMessage(`La fecha de fin debe ser el ${fmtFechaInc(ini)} o después.`);
+                    return false;
+                }
+                const fd = new FormData();
+                fd.append('fecha_fin', fin);
+                const file = document.getElementById('sw-ext-archivo').files[0];
+                if (file) {
+                    fd.append('archivo', file);
+                    fd.append('tipo_documento', document.getElementById('sw-ext-tipo').value);
+                }
+                return fd;
+            }
+        });
+        if (!res.isConfirmed) return;
+        await enviarFaseInc(`/incapacidades/${c.id}/extender`, res.value, 'Extensión enviada', true);
+    }
+
+    async function finalizarIncCaso() {
+        if (!casoIncActual || casoBloqueadoPorTipoPagoInc()) return;
+        const c = casoIncActual.caso;
+        const fases = casoIncActual.fases || [];
+        const minAlta = sumarDiasInc(fases[0].fecha_inicio_iso, 1); // al menos 1 día de incapacidad
+        const maxAlta = c.siguiente_inicio;                          // día siguiente a lo aprobado
+        const ultimoAprobado = sumarDiasInc(maxAlta, -1);
+
+        const res = await Swal.fire({
+            title: 'Finalizar incapacidad (alta)',
+            html: `
+                <div class="swal-inc-form">
+                    <div>Lo aprobado cubre hasta el <strong>${fmtFechaInc(ultimoAprobado)}</strong>.</div>
+                    <label for="sw-fin-alta">Fecha de alta (día en que regresa a trabajar)</label>
+                    <input type="date" id="sw-fin-alta" class="form-control-modal" min="${minAlta}" max="${maxAlta}" value="${maxAlta}">
+                    <div id="sw-fin-aviso" class="swal-inc-warn"></div>
+                    <label for="sw-fin-tipo">Tipo de documento</label>
+                    <select id="sw-fin-tipo" class="form-control-modal">${opcionesDocInc(c.documentos_permitidos.FIN)}</select>
+                    <label for="sw-fin-archivo">Documento de alta (opcional)</label>
+                    <input type="file" id="sw-fin-archivo" class="form-control-modal" accept="${ACCEPT_DOCS_INC}">
+                    <div class="swal-inc-hint">Después de finalizar ya no se puede extender este caso.</div>
+                </div>`,
+            showCancelButton: true, confirmButtonText: 'Finalizar caso', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#16a34a', cancelButtonColor: '#64748b', focusConfirm: false,
+            didOpen: () => {
+                const inp = document.getElementById('sw-fin-alta');
+                inp.addEventListener('change', () => {
+                    // Si regresa antes de lo aprobado, avisar cuántos días se recortan
+                    const aviso = document.getElementById('sw-fin-aviso');
+                    aviso.textContent = (inp.value && inp.value < maxAlta)
+                        ? `Regresa antes de lo aprobado: se recortarán ${diasEntreInc(inp.value, ultimoAprobado)} día(s).`
+                        : '';
+                });
+            },
+            preConfirm: () => {
+                const alta = document.getElementById('sw-fin-alta').value;
+                if (!alta || alta < minAlta || alta > maxAlta) {
+                    Swal.showValidationMessage(`La fecha de alta debe estar entre el ${fmtFechaInc(minAlta)} y el ${fmtFechaInc(maxAlta)}. Si es después, primero registra una extensión.`);
+                    return false;
+                }
+                const fd = new FormData();
+                fd.append('fecha_alta', alta);
+                const file = document.getElementById('sw-fin-archivo').files[0];
+                if (file) {
+                    fd.append('archivo', file);
+                    fd.append('tipo_documento', document.getElementById('sw-fin-tipo').value);
+                }
+                return fd;
+            }
+        });
+        if (!res.isConfirmed) return;
+        await enviarFaseInc(`/incapacidades/${c.id}/finalizar`, res.value, 'Caso finalizado', true);
+    }
+
+    async function subirDocIncCaso(id, fase) {
+        if (!casoIncActual || casoBloqueadoPorTipoPagoInc()) return;
+        const permitidos = casoIncActual.caso.documentos_permitidos[fase];
+        const nombreFase = { INICIO: 'inicio', EXTENSION: 'extensión', FIN: 'alta' }[fase] || fase;
+
+        const res = await Swal.fire({
+            title: `Subir documento (${nombreFase})`,
+            html: `
+                <div class="swal-inc-form">
+                    <label for="sw-doc-tipo">Tipo de documento</label>
+                    <select id="sw-doc-tipo" class="form-control-modal">${opcionesDocInc(permitidos)}</select>
+                    <label for="sw-doc-archivo">Archivo (PDF, JPG, PNG, DOC)</label>
+                    <input type="file" id="sw-doc-archivo" class="form-control-modal" accept="${ACCEPT_DOCS_INC}">
+                </div>`,
+            showCancelButton: true, confirmButtonText: 'Subir', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#2563eb', cancelButtonColor: '#64748b', focusConfirm: false,
+            preConfirm: () => {
+                const file = document.getElementById('sw-doc-archivo').files[0];
+                if (!file) {
+                    Swal.showValidationMessage('Selecciona el archivo.');
+                    return false;
+                }
+                const fd = new FormData();
+                fd.append('fase', fase);
+                fd.append('tipo_documento', document.getElementById('sw-doc-tipo').value);
+                fd.append('archivo', file);
+                return fd;
+            }
+        });
+        if (!res.isConfirmed) return;
+        // Subir un documento no cambia la bandeja: solo se refresca el modal
+        await enviarFaseInc(`/incapacidades/${id}/documentos`, res.value, 'Documento subido', false);
     }
 
     // --- ORDENAMIENTO Y EXCEL ---
