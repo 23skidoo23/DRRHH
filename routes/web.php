@@ -185,10 +185,20 @@ Route::middleware('auth')->group(function () {
         Route::post('/incapacidades/{id}/vobo-jefe', [IncapacidadController::class, 'voboJefe'])->name('incapacidades.voboJefe');
         Route::post('/incapacidades/{id}/rechazar', [IncapacidadController::class, 'rechazar'])->name('incapacidades.rechazar');
         Route::post('/incapacidades/{id}/nomina', [IncapacidadController::class, 'toggleNomina'])->name('incapacidades.nomina');
+        // Fases (12-17): detalle del caso (inicio + extensiones + documentos). Solo lectura
+        Route::get('/incapacidades/{id}/caso', [IncapacidadController::class, 'caso'])
+            ->whereNumber('id')->name('incapacidades.caso');
     });
 
     Route::middleware('can:actions.incapacidades_solicitar')->group(function () {
         Route::post('/incapacidades', [IncapacidadController::class, 'store'])->name('incapacidades.store');
+        // Fases (12-17): RH y jefe directo (su gente) extienden, finalizan y suben documentos (ST-7, ST-2, certificados)
+        Route::post('/incapacidades/{id}/extender', [IncapacidadController::class, 'extender'])
+            ->whereNumber('id')->name('incapacidades.extender');
+        Route::post('/incapacidades/{id}/finalizar', [IncapacidadController::class, 'finalizar'])
+            ->whereNumber('id')->name('incapacidades.finalizar');
+        Route::post('/incapacidades/{id}/documentos', [IncapacidadController::class, 'subirDocumento'])
+            ->whereNumber('id')->name('incapacidades.documentos');
     });
 
     Route::middleware('can:actions.incapacidades_aprobar')->group(function () {
