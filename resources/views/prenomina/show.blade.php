@@ -794,6 +794,103 @@
         0%, 100% { opacity: 1; transform: scale(1); }
         50% { opacity: 0.4; transform: scale(0.8); }
     }
+
+    /* ===== Responsive Móvil ===== */
+    @media (max-width: 768px) {
+        .pnd-container { gap: 0.85rem; }
+        .pnd-topbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.6rem;
+        }
+        .pnd-back-btn {
+            justify-content: center;
+        }
+        .pnd-topbar-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+        }
+        .pnd-topbar-actions > * {
+            flex: 1 1 auto;
+            justify-content: center;
+        }
+        .pnd-hero-card {
+            padding: 0.95rem 1rem;
+        }
+        .pnd-hero-title {
+            font-size: 1.05rem;
+        }
+        .pnd-info-strip {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.7rem;
+            padding-top: 0.75rem;
+        }
+        .pnd-docs-card,
+        .pnd-chat-card {
+            height: auto;
+            min-height: 320px;
+            max-height: 520px;
+        }
+        .pnd-panel-head {
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            padding: 0.75rem 0.9rem;
+        }
+        .pnd-doc-item {
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        .pnd-composer-controls {
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .pnd-composer-controls .btn-primary-action {
+            width: 100%;
+            justify-content: center;
+        }
+        .pnd-inc-header {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.65rem;
+            padding: 0.85rem;
+        }
+        .pnd-inc-actions {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.5rem;
+        }
+        .pnd-mini-input {
+            width: 100% !important;
+            min-width: 0;
+        }
+        .pnd-inc-summary {
+            padding: 0.6rem 0.85rem;
+            gap: 0.4rem;
+        }
+        .pnd-inc-table th.st-col-1,
+        .pnd-inc-table td.st-col-1 {
+            min-width: 145px;
+            max-width: 165px;
+            font-size: 0.72rem;
+            padding: 0.45rem 0.5rem;
+        }
+        .pnd-inc-table th,
+        .pnd-inc-table td {
+            padding: 0.42rem 0.45rem;
+            font-size: 0.73rem;
+        }
+        .pnd-preview-modal-card {
+            width: 96vw;
+            height: 88vh;
+        }
+        .pnd-preview-bar {
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            padding: 0.65rem 0.85rem;
+        }
+    }
 </style>
 @endpush
 

@@ -1725,6 +1725,167 @@
     }
 
     .hidden { display: none !important; }
+
+    /* ===== Responsive Móvil (tarjetas y vista compacta) ===== */
+    @media (max-width: 768px) {
+        .vac-container { gap: 0.85rem; }
+        .vac-header-card {
+            padding: 1rem;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.85rem;
+        }
+        .vac-header-info { gap: 0.75rem; }
+        .vac-header-info h3 { font-size: 1.05rem; }
+        .vac-header-info p { font-size: 0.78rem; }
+        .btn-new-vac {
+            width: 100%;
+            justify-content: center;
+            padding: 0.65rem 1rem;
+        }
+        .vac-kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.65rem;
+        }
+        .vac-kpi-card { padding: 0.8rem 0.9rem; }
+        .vac-kpi-value { font-size: 1.35rem; }
+        .vac-kpi-label { font-size: 0.68rem; }
+
+        .vac-tabs {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            gap: 0.15rem;
+        }
+        .vac-tab-btn {
+            white-space: nowrap;
+            padding: 0.65rem 0.85rem;
+            font-size: 0.8rem;
+        }
+
+        .vac-table-card { padding: 0.9rem; border-radius: 12px; }
+        .vac-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.65rem;
+        }
+        .vac-search-input { width: 100% !important; min-width: 0; }
+        .vac-mini-select { width: 100%; min-width: 0; }
+        .vac-emp-filters-row {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 0.5rem;
+        }
+        .vac-filter-group {
+            overflow-x: auto;
+            flex-wrap: nowrap;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 0.25rem;
+        }
+        .vac-filter-pill { white-space: nowrap; flex-shrink: 0; }
+        .vac-pagination-bar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.5rem;
+            text-align: center;
+        }
+        .vac-pagination-bar > div { justify-content: center; }
+
+        /* Tablas a tarjetas en móvil */
+        #vacEmpleadosTable,
+        #vacEmpleadosTable tbody,
+        #vacacionesTable,
+        #vacacionesTable tbody {
+            display: block;
+            width: 100%;
+        }
+        #vacEmpleadosTable thead,
+        #vacacionesTable thead {
+            display: none;
+        }
+        #vacEmpleadosTable tbody tr,
+        #vacacionesTable tbody tr {
+            display: block;
+            background-color: var(--bg-page);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 0.85rem;
+            margin-bottom: 0.75rem;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        }
+        #vacEmpleadosTable tbody tr td,
+        #vacacionesTable tbody tr td {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.65rem;
+            padding: 0.35rem 0 !important;
+            border-bottom: 1px dashed var(--border-color);
+            white-space: normal !important;
+            max-width: none !important;
+            text-align: right !important;
+            font-size: 0.82rem;
+        }
+        #vacEmpleadosTable tbody tr td:last-child,
+        #vacacionesTable tbody tr td:last-child {
+            border-bottom: none;
+            padding-top: 0.6rem !important;
+            justify-content: flex-end;
+        }
+
+        /* Tarjeta de Empleados (#vacEmpleadosTable) */
+        /* Ocultar columnas redundantes en móvil (# EMP, Razón Social duplicada, Jornada) */
+        #vacEmpleadosTable tbody tr td:nth-child(1),
+        #vacEmpleadosTable tbody tr td:nth-child(4),
+        #vacEmpleadosTable tbody tr td:nth-child(6) {
+            display: none;
+        }
+        #vacEmpleadosTable tbody tr td:nth-child(2) {
+            display: block;
+            text-align: left !important;
+            padding-top: 0 !important;
+            padding-bottom: 0.55rem !important;
+            border-bottom: 1px solid var(--border-color);
+        }
+        #vacEmpleadosTable tbody tr td:nth-child(3) {
+            display: block;
+            text-align: left !important;
+        }
+        #vacEmpleadosTable tbody tr td:nth-child(5)::before { content: "Ubicación"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #vacEmpleadosTable tbody tr td:nth-child(7)::before { content: "Iniciales"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #vacEmpleadosTable tbody tr td:nth-child(8)::before { content: "Disponibles"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #vacEmpleadosTable tbody tr td:nth-child(9) > div {
+            width: 100%;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+        }
+
+        /* Tarjeta de Solicitudes (#vacacionesTable) */
+        #vacacionesTable tbody tr td:nth-child(1) {
+            display: block;
+            text-align: left !important;
+            padding-top: 0 !important;
+            padding-bottom: 0.55rem !important;
+            border-bottom: 1px solid var(--border-color);
+        }
+        #vacacionesTable tbody tr td:nth-child(2)::before { content: "Ubicación"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #vacacionesTable tbody tr td:nth-child(3)::before { content: "Periodo"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #vacacionesTable tbody tr td:nth-child(4)::before { content: "Días / Saldo"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #vacacionesTable tbody tr td:nth-child(5)::before { content: "Concepto"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+        #vacacionesTable tbody tr td:nth-child(6)::before { content: "Solicitado por"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+        #vacacionesTable tbody tr td:nth-child(7) {
+            display: block;
+            text-align: left !important;
+            padding: 0.55rem 0 !important;
+        }
+        #vacacionesTable tbody tr td:nth-child(8) {
+            flex-wrap: wrap;
+            gap: 0.45rem;
+        }
+
+        .vac-emp-summary {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
 </style>
 @endpush
 

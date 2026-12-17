@@ -825,6 +825,170 @@
     [data-theme="dark"] .pn-badge-proc { background: rgba(245, 158, 11, 0.24); color: #fde68a; }
     [data-theme="dark"] .pn-badge-corr { background: rgba(239, 68, 68, 0.26); color: #fecaca; }
     [data-theme="dark"] .pn-badge-cerr { background: rgba(16, 185, 129, 0.24); color: #a7f3d0; }
+
+    /* ===== Responsive Móvil ===== */
+    @media (max-width: 768px) {
+        .pn-container {
+            min-height: auto;
+            gap: 0.75rem;
+        }
+        .pn-top-shell {
+            flex-direction: column;
+            align-items: stretch;
+            padding: 0.75rem;
+            gap: 0.65rem;
+        }
+        .pn-top-left {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.6rem;
+        }
+        .pn-segmented-tabs {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+        }
+        .pn-tab-btn {
+            justify-content: center;
+            padding: 0.5rem 0.65rem;
+        }
+        .pn-kpi-pills {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.45rem;
+        }
+        .pn-kpi-pill {
+            justify-content: space-between;
+            padding: 0.35rem 0.6rem;
+            font-size: 0.74rem;
+        }
+        .pn-btn-new {
+            width: 100%;
+            justify-content: center;
+            padding: 0.6rem 1rem;
+        }
+
+        /* Calendario compacto en móvil */
+        .pn-cal-card {
+            min-height: auto;
+            border-radius: 12px;
+        }
+        .pn-cal-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.55rem;
+            padding: 0.7rem 0.8rem;
+        }
+        .pn-cal-nav {
+            justify-content: space-between;
+        }
+        .pn-cal-title {
+            font-size: 0.98rem;
+            min-width: 0;
+        }
+        .pn-cal-legend {
+            gap: 0.5rem;
+            font-size: 0.68rem;
+            justify-content: flex-start;
+        }
+        .pn-cal-weekdays div {
+            padding: 0.38rem 0.1rem;
+            font-size: 0.58rem;
+            letter-spacing: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .pn-cal-grid {
+            grid-auto-rows: minmax(66px, auto);
+        }
+        .pn-cal-cell {
+            padding: 0.2rem;
+            min-height: 66px;
+        }
+        .pn-day-num {
+            width: 20px;
+            height: 20px;
+            font-size: 0.7rem;
+        }
+        .pn-day-add-btn {
+            width: 18px;
+            height: 18px;
+            font-size: 0.75rem;
+        }
+        .pn-event-chip {
+            padding: 0.18rem 0.25rem;
+            border-left-width: 2px;
+        }
+        .pn-event-title {
+            font-size: 0.62rem;
+        }
+        .pn-event-meta {
+            display: none;
+        }
+
+        /* Listado de Prenóminas en tarjetas */
+        .table-container-card {
+            padding: 0.85rem;
+        }
+        .table-header-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.65rem;
+        }
+        .search-input-box {
+            width: 100%;
+        }
+        .search-input-box input {
+            width: 100%;
+        }
+        #pnListTable,
+        #pnListTable tbody {
+            display: block;
+            width: 100%;
+        }
+        #pnListTable thead {
+            display: none;
+        }
+        #pnListTable tbody tr.pn-list-row {
+            display: block;
+            background-color: var(--bg-page);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 0.85rem;
+            margin-bottom: 0.75rem;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        }
+        #pnListTable tbody tr.pn-list-row td {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.65rem;
+            padding: 0.35rem 0 !important;
+            border-bottom: 1px dashed var(--border-color);
+            white-space: normal !important;
+            text-align: right;
+            font-size: 0.82rem;
+        }
+        #pnListTable tbody tr.pn-list-row td:nth-child(2) {
+            display: block;
+            text-align: left;
+            padding: 0.45rem 0 !important;
+        }
+        #pnListTable tbody tr.pn-list-row td:nth-child(1)::before { content: "Fecha"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #pnListTable tbody tr.pn-list-row td:nth-child(3)::before { content: "Tipo"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #pnListTable tbody tr.pn-list-row td:nth-child(4)::before { content: "Estatus"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #pnListTable tbody tr.pn-list-row td:nth-child(5)::before { content: "Actividad"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #pnListTable tbody tr.pn-list-row td:last-child {
+            border-bottom: none;
+            padding-top: 0.6rem !important;
+            justify-content: flex-end;
+        }
+        #pnListTable tbody tr.pn-list-row td:last-child .btn-open-pn {
+            width: 100%;
+            text-align: center;
+            justify-content: center;
+        }
+    }
 </style>
 @endpush
 

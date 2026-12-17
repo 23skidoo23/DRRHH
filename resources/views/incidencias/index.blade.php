@@ -1897,6 +1897,174 @@
     .hidden {
         display: none !important;
     }
+
+    /* ===== Responsive Móvil ===== */
+    @media (max-width: 768px) {
+        .incidencias-container { gap: 0.9rem; }
+        .incidencias-header-card {
+            padding: 1rem;
+            gap: 0.85rem;
+        }
+        .header-icon-box {
+            width: 44px;
+            height: 44px;
+            flex-shrink: 0;
+        }
+        .header-text-box h1 { font-size: 1.08rem; }
+        .header-text-box p { font-size: 0.78rem; }
+
+        .incidencias-tabs {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            gap: 0.15rem;
+        }
+        .tab-btn {
+            white-space: nowrap;
+            padding: 0.65rem 0.85rem;
+            font-size: 0.8rem;
+        }
+
+        .control-filters-card { padding: 0.9rem; }
+        .filters-form {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 0.65rem;
+        }
+        .filter-group {
+            width: 100%;
+            min-width: 0;
+        }
+        .filter-group .form-control {
+            width: 100%;
+        }
+        .btn-filter-submit,
+        .btn-excel-export {
+            width: 100%;
+            justify-content: center;
+        }
+
+        .table-container-card { padding: 0.85rem; border-radius: 12px; }
+        .table-header-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.65rem;
+        }
+        .search-input-box,
+        .search-input-box.compact {
+            width: 100% !important;
+            max-width: none !important;
+        }
+        .search-input-box input { width: 100%; }
+        .matrix-legend-bar {
+            padding: 0.55rem 0.65rem;
+            gap: 0.35rem;
+            font-size: 0.7rem;
+        }
+
+        /* Matriz de Asistencia: ocultar columnas secundarias y dejar solo Nombre fijo + Min. Tarde + Días */
+        .matrix-grid-table th:nth-child(1),
+        .matrix-grid-table td:nth-child(1),
+        .matrix-grid-table th:nth-child(3),
+        .matrix-grid-table td:nth-child(3),
+        .matrix-grid-table th:nth-child(4),
+        .matrix-grid-table td:nth-child(4),
+        .matrix-grid-table th:nth-child(5),
+        .matrix-grid-table td:nth-child(5) {
+            display: none;
+        }
+        .matrix-grid-table th.second-header,
+        .matrix-grid-table td.second-cell {
+            left: 0 !important;
+            min-width: 145px !important;
+            max-width: 170px !important;
+            font-size: 0.74rem;
+            padding: 0.5rem 0.55rem !important;
+            white-space: normal;
+            line-height: 1.25;
+        }
+        .matrix-grid-table th,
+        .matrix-grid-table td {
+            padding: 0.45rem 0.35rem !important;
+            font-size: 0.74rem;
+        }
+
+        /* Solicitudes e Historial a tarjetas en móvil */
+        #solicitudesTable,
+        #solicitudesTable tbody,
+        #historialTable,
+        #historialTable tbody {
+            display: block;
+            width: 100%;
+        }
+        #solicitudesTable thead,
+        #historialTable thead {
+            display: none;
+        }
+        #solicitudesTable tbody tr.solicitud-row,
+        #historialTable tbody tr {
+            display: block;
+            background-color: var(--bg-page);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 0.85rem;
+            margin-bottom: 0.75rem;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        }
+        #solicitudesTable tbody tr.solicitudes-empty-default,
+        #solicitudesTable tbody tr#solicitudes-empty-filtered {
+            display: block;
+            background: none;
+            border: none;
+            padding: 0;
+        }
+        #solicitudesTable tbody tr.solicitud-row td,
+        #historialTable tbody tr td {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.65rem;
+            padding: 0.35rem 0 !important;
+            border-bottom: 1px dashed var(--border-color);
+            white-space: normal !important;
+            text-align: right;
+            font-size: 0.82rem;
+        }
+        #solicitudesTable tbody tr.solicitud-row td:last-child,
+        #historialTable tbody tr td:last-child {
+            border-bottom: none;
+            padding-top: 0.6rem !important;
+            justify-content: flex-end;
+        }
+
+        /* Tarjeta de Solicitudes (#solicitudesTable) */
+        #solicitudesTable tbody tr.solicitud-row td:nth-child(1) {
+            display: block;
+            text-align: left;
+            padding-top: 0 !important;
+            padding-bottom: 0.5rem !important;
+            border-bottom: 1px solid var(--border-color);
+        }
+        #solicitudesTable tbody tr.solicitud-row td:nth-child(2)::before { content: "Fecha"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #solicitudesTable tbody tr.solicitud-row td:nth-child(3)::before { content: "Cambio"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #solicitudesTable tbody tr.solicitud-row td:nth-child(4)::before { content: "Motivo"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+        #solicitudesTable tbody tr.solicitud-row td:nth-child(5)::before { content: "Solicitó"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+        #solicitudesTable tbody tr.solicitud-row td:nth-child(6)::before { content: "Estatus"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+
+        /* Tarjeta de Historial (#historialTable) */
+        #historialTable tbody tr td:nth-child(1) { display: none; }
+        #historialTable tbody tr td:nth-child(2) {
+            display: block;
+            text-align: left;
+            padding-top: 0 !important;
+            padding-bottom: 0.5rem !important;
+            border-bottom: 1px solid var(--border-color);
+        }
+        #historialTable tbody tr td:nth-child(3)::before { content: "Puesto"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; flex-shrink: 0; }
+        #historialTable tbody tr td:nth-child(4)::before { content: "Sucursal"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #historialTable tbody tr td:nth-child(5)::before { content: "Fecha"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #historialTable tbody tr td:nth-child(6)::before { content: "Incidencia"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+        #historialTable tbody tr td:nth-child(7)::before { content: "Registro"; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+    }
 </style>
 @endpush
 
