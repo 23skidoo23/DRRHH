@@ -997,6 +997,56 @@
         border-radius: 8px; font-size: 0.825rem; font-weight: 600; cursor: pointer;
     }
     .hidden { display: none !important; }
+
+    /* ===== RESPONSIVE MÓVIL (TARJETAS) ===== */
+    @media (max-width: 768px) {
+        .inc-header-card { padding: 1rem; flex-direction: column; align-items: stretch; }
+        .inc-header-left { gap: 0.75rem; }
+        .inc-icon-box { width: 42px; height: 42px; }
+        .inc-header-left h1 { font-size: 1.1rem; }
+        .inc-header-card .btn-primary-action { width: 100%; justify-content: center; }
+
+        .inc-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+        .inc-kpi-card { padding: 0.8rem 0.9rem; }
+        .kpi-value { font-size: 1.35rem; }
+
+        .inc-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 0.25rem; }
+        .inc-tab-btn { padding: 0.65rem 0.85rem; font-size: 0.82rem; white-space: nowrap; }
+
+        .table-header-toolbar { padding: 0.85rem; }
+        .search-input-box { max-width: 100%; width: 100%; }
+        .inc-mini-select { flex: 1 1 46%; min-width: 135px; }
+        .inc-pagination-bar { padding: 0.6rem 0.85rem; font-size: 0.75rem; }
+
+        /* Convertir tablas a tarjetas limpias */
+        #incEmpleadosTable, #incEmpleadosTable tbody,
+        #incapacidadesTable, #incapacidadesTable tbody { display: block; width: 100%; }
+        #incEmpleadosTable thead, #incapacidadesTable thead { display: none; }
+        #incEmpleadosTable tbody, #incapacidadesTable tbody { padding: 0.65rem; display: flex; flex-direction: column; gap: 0.65rem; }
+        #incEmpleadosTable tr.inc-emp-row,
+        #incapacidadesTable tr.inc-row {
+            display: flex; flex-direction: column; gap: 0.4rem;
+            background: var(--bg-page); border: 1px solid var(--border-color);
+            border-radius: 12px; padding: 0.8rem 0.9rem;
+        }
+        #incEmpleadosTable tr.inc-emp-row td,
+        #incapacidadesTable tr.inc-row td {
+            display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem;
+            padding: 0.2rem 0; border-bottom: none; white-space: normal !important; text-align: left !important;
+        }
+        #incEmpleadosTable tr.inc-emp-row td:first-child { display: none; }
+        #incEmpleadosTable tr.inc-emp-row td:nth-child(4) { display: none; }
+        #incEmpleadosTable tr.inc-emp-row td:nth-child(6)::before { content: "Acumulado:"; font-size: 0.73rem; color: var(--text-muted); font-weight: 600; }
+        #incEmpleadosTable tr.inc-emp-row td:last-child { padding-top: 0.45rem; border-top: 1px solid var(--border-color); justify-content: flex-end; }
+
+        #incapacidadesTable tr.inc-row td.vac-stepper-cell {
+            min-width: 0; width: 100%; justify-content: center;
+            padding: 0.5rem 0; border-top: 1px dashed var(--border-color); border-bottom: 1px dashed var(--border-color);
+        }
+        #incapacidadesTable tr.inc-row td:last-child { padding-top: 0.35rem; justify-content: flex-end; }
+        .vac-step { width: 66px; }
+        .vac-step-sub { max-width: 66px; }
+    }
 </style>
 @endpush
 

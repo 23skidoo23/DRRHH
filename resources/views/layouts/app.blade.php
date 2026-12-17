@@ -546,13 +546,54 @@
             }
         }
 
+        @media (max-width: 768px) {
+            .wrapper {
+                max-width: 100vw;
+                overflow-x: hidden;
+            }
+            .topbar {
+                padding: 0 0.85rem;
+                gap: 0.5rem;
+            }
+            .topbar-title, .page-title {
+                font-size: 1rem !important;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                max-width: 55vw;
+            }
+            main {
+                padding: 0.85rem;
+            }
+            .notif-modal {
+                right: 0.75rem;
+                left: 0.75rem;
+                width: auto;
+                max-height: 75vh;
+                overflow-y: auto;
+            }
+            .profile-info {
+                display: none;
+            }
+            .modal-overlay {
+                padding: 0.65rem !important;
+                align-items: flex-end !important;
+            }
+            .modal-content {
+                max-width: 100% !important;
+                width: 100% !important;
+                max-height: 90vh;
+                overflow-y: auto;
+                border-radius: 16px !important;
+            }
+        }
+
         @media (max-width: 480px) {
             .topbar {
-                padding: 0 1rem;
+                padding: 0 0.75rem;
             }
-            /* En celular 2rem por lado le quita mucho espacio al contenido */
             main {
-                padding: 1rem;
+                padding: 0.65rem;
             }
             .profile-widget {
                 display: none;
